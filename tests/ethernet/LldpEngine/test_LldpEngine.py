@@ -91,8 +91,7 @@ builder = load_builder()
 def decode_tlvs(pdu: bytes):
     """TLVs of an LLDPDU up to the End TLV: [(type, value)], end offset."""
     tlvs, k = [], 0
-    while True:
-        assert k + 2 <= len(pdu), "LLDPDU without End TLV"
+    while k + 2 <= len(pdu):
         head = int.from_bytes(pdu[k:k + 2], "big")
         kind, n = head >> 9, head & 0x1FF
         value = pdu[k + 2:k + 2 + n]
@@ -102,6 +101,7 @@ def decode_tlvs(pdu: bytes):
             assert n == 0, "End TLV with a value"
             return tlvs, k
         tlvs.append((kind, value))
+    raise AssertionError("LLDPDU without End TLV")
 
 
 def check_lldpdu(tlvs):
@@ -154,7 +154,7 @@ class Bench:
         self.axil = AxiLiteMaster(AxiLiteBus.from_prefix(dut, "S_AXI"), dut.clk, dut.rst, reset_active_level=True)
         self.axil.write_if.log.setLevel(logging.WARNING)
         self.axil.read_if.log.setLevel(logging.WARNING)
-        cocotb.start_soon(self._starts())
+        self.starts_task = cocotb.start_soon(self._starts())
 
     async def _starts(self):
         """Lifetime agent: cycle count and the frame start cycles."""
