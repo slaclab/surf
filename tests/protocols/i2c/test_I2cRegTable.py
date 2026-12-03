@@ -19,10 +19,10 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge, Timer, with_timeout
+from cocotb.triggers import Timer, with_timeout
 from cocotbext.axi import AxiLiteBus, AxiLiteMaster, AxiResp
 
-from tests.common.regression_utils import run_surf_vhdl_test
+from tests.common.regression_utils import run_surf_vhdl_test, sample_after_tpd
 
 
 class WirePeer:
@@ -39,10 +39,11 @@ class WirePeer:
         self.task = cocotb.start_soon(self.run())  # lifetime pin peer
 
     async def run(self):
+        """Lifetime agent: model the I2C peer until wire_contract cancels self.task."""
         drive = 1
         while True:
-            await RisingEdge(self.dut.s_axi_aclk)
-            await Timer(2, unit='ns')
+            # SCL/SDA come from registered engine outputs with the default TPD_G.
+            await sample_after_tpd(self.dut.s_axi_aclk, propagation_time=2)
             assert self.dut.sda.value.is_resolvable, (
                 str(self.dut.peersda.value), str(self.dut.sda.value), self.state, self.transactions)
             scl, sda = int(self.dut.scl.value), int(self.dut.sda.value)
