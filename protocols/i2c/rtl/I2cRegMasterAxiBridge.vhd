@@ -29,8 +29,7 @@ entity I2cRegMasterAxiBridge is
       TPD_G          : time                                        := 1 ns;
       DEVICE_MAP_G   : I2cAxiLiteDevArray                          := I2C_AXIL_DEV_ARRAY_DEFAULT_C;
       REG_TABLE_EN_G : BooleanArray(DEVICE_MAP_G'range)            := (others => false);
-      REG_TABLE_G    : I2cAxiLiteRegTableArray(DEVICE_MAP_G'range) :=
-         (others => (others => I2C_AXIL_REG_DISABLED_C)));
+      REG_TABLE_G    : I2cAxiLiteRegTableArray(DEVICE_MAP_G'range) := (others => (others => I2C_AXIL_REG_DISABLED_C)));
    port (
       axiClk : in sl;
       axiRst : in sl;
@@ -157,16 +156,16 @@ begin
             if writeOp then
                address := axiWriteMaster.awaddr;
             end if;
-            devInt := conv_integer(address(I2C_DEV_AXI_ADDR_RANGE_C));
+            devInt   := conv_integer(address(I2C_DEV_AXI_ADDR_RANGE_C));
             accessOk := devInt >= DEVICE_MAP_G'low and devInt <= DEVICE_MAP_G'high;
-            axiResp := AXI_RESP_DECERR_C;
+            axiResp  := AXI_RESP_DECERR_C;
             if accessOk then
                v.i2cRegMasterIn := setI2cRegMaster(devInt, writeOp);
                if REG_TABLE_EN_G(devInt) then
                   regIndex := conv_integer(address(9 downto 2));
-                  entry := REG_TABLE_G(devInt)(regIndex);
+                  entry    := REG_TABLE_G(devInt)(regIndex);
                   accessOk := address(1 downto 0) = "00" and
-                     ((writeOp and entry.writeEnable) or (not writeOp and entry.readEnable));
+                              ((writeOp and entry.writeEnable) or (not writeOp and entry.readEnable));
                   v.i2cRegMasterIn.regDataSize := toSlv(entry.dataBytes-1, 2);
                   if writeOp then
                      -- No read-modify-write on the physical I2C device. Require
@@ -174,20 +173,20 @@ begin
                      for byte in 0 to entry.dataBytes-1 loop
                         if axiWriteMaster.wstrb(byte) = '0' then
                            accessOk := false;
-                           axiResp := AXI_RESP_SLVERR_C;
+                           axiResp  := AXI_RESP_SLVERR_C;
                         end if;
                      end loop;
                      if entry.sendByte then
                         v.i2cRegMasterIn.regAddrSkip := '1';
-                        v.i2cRegMasterIn.regWrData := x"000000" & address(9 downto 2);
+                        v.i2cRegMasterIn.regWrData   := x"000000" & address(9 downto 2);
                      end if;
                   end if;
                end if;
             end if;
             if accessOk then
-               v.i2cRegMasterIn.regOp := toSl(writeOp);
+               v.i2cRegMasterIn.regOp  := toSl(writeOp);
                v.i2cRegMasterIn.regReq := '1';
-               v.i2cSelectOut(devInt) := '1';
+               v.i2cSelectOut(devInt)  := '1';
             elsif writeOp then
                axiSlaveWriteResponse(v.axiWriteSlave, axiResp);
             else

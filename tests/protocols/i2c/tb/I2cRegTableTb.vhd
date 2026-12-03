@@ -22,31 +22,31 @@ use surf.Pac1954Pkg.all;
 
 entity I2cRegTableTb is
    port (
-      S_AXI_ACLK      : in  std_logic;
-      S_AXI_ARESETN   : in  std_logic;
-      S_AXI_AWADDR    : in  std_logic_vector(31 downto 0);
-      S_AXI_AWPROT    : in  std_logic_vector(2 downto 0);
-      S_AXI_AWVALID   : in  std_logic;
-      S_AXI_AWREADY   : out std_logic;
-      S_AXI_WDATA     : in  std_logic_vector(31 downto 0);
-      S_AXI_WSTRB     : in  std_logic_vector(3 downto 0);
-      S_AXI_WVALID    : in  std_logic;
-      S_AXI_WREADY    : out std_logic;
-      S_AXI_BRESP     : out std_logic_vector(1 downto 0);
-      S_AXI_BVALID    : out std_logic;
-      S_AXI_BREADY    : in  std_logic;
-      S_AXI_ARADDR    : in  std_logic_vector(31 downto 0);
-      S_AXI_ARPROT    : in  std_logic_vector(2 downto 0);
-      S_AXI_ARVALID   : in  std_logic;
-      S_AXI_ARREADY   : out std_logic;
-      S_AXI_RDATA     : out std_logic_vector(31 downto 0);
-      S_AXI_RRESP     : out std_logic_vector(1 downto 0);
-      S_AXI_RVALID    : out std_logic;
-      S_AXI_RREADY    : in  std_logic;
-      peerSda         : in sl := '1';
-      peerScl         : in sl := '1';
-      scl             : out sl;
-      sda             : out sl);
+      S_AXI_ACLK    : in  std_logic;
+      S_AXI_ARESETN : in  std_logic;
+      S_AXI_AWADDR  : in  std_logic_vector(31 downto 0);
+      S_AXI_AWPROT  : in  std_logic_vector(2 downto 0);
+      S_AXI_AWVALID : in  std_logic;
+      S_AXI_AWREADY : out std_logic;
+      S_AXI_WDATA   : in  std_logic_vector(31 downto 0);
+      S_AXI_WSTRB   : in  std_logic_vector(3 downto 0);
+      S_AXI_WVALID  : in  std_logic;
+      S_AXI_WREADY  : out std_logic;
+      S_AXI_BRESP   : out std_logic_vector(1 downto 0);
+      S_AXI_BVALID  : out std_logic;
+      S_AXI_BREADY  : in  std_logic;
+      S_AXI_ARADDR  : in  std_logic_vector(31 downto 0);
+      S_AXI_ARPROT  : in  std_logic_vector(2 downto 0);
+      S_AXI_ARVALID : in  std_logic;
+      S_AXI_ARREADY : out std_logic;
+      S_AXI_RDATA   : out std_logic_vector(31 downto 0);
+      S_AXI_RRESP   : out std_logic_vector(1 downto 0);
+      S_AXI_RVALID  : out std_logic;
+      S_AXI_RREADY  : in  std_logic;
+      peerSda       : in  sl := '1';
+      peerScl       : in  sl := '1';
+      scl           : out sl;
+      sda           : out sl);
 end entity I2cRegTableTb;
 
 architecture rtl of I2cRegTableTb is
@@ -59,12 +59,18 @@ architecture rtl of I2cRegTableTb is
       return ret;
    end function;
 
-   signal clk : sl;
-   signal rst : sl;
-   signal wm : AxiLiteWriteMasterType;
-   signal ws : AxiLiteWriteSlaveType;
-   signal rm : AxiLiteReadMasterType;
-   signal rs : AxiLiteReadSlaveType;
+   constant DEVICE_MAP_C : I2cAxiLiteDevArray(0 to 3) := (
+      0 => MakeI2cAxiLiteDevType("1101111", 8, 8, '0', '1'),
+      1 => MakeI2cAxiLiteDevType("1101010", 8, 8, '0', '1'),
+      2 => MakeI2cAxiLiteDevType("0010000", 32, 8, '1', '1'),
+      3 => MakeI2cAxiLiteDevType("0010001", 32, 8, '1', '1'));
+
+   signal clk  : sl;
+   signal rst  : sl;
+   signal wm   : AxiLiteWriteMasterType;
+   signal ws   : AxiLiteWriteSlaveType;
+   signal rm   : AxiLiteReadMasterType;
+   signal rs   : AxiLiteReadSlaveType;
    signal i2ci : i2c_in_type;
    signal i2co : i2c_out_type;
 
@@ -74,61 +80,57 @@ begin
       generic map (
          ADDR_WIDTH => 32, HAS_WSTRB => 1, EN_ERROR_RESP => true)
       port map (
-         S_AXI_ACLK => S_AXI_ACLK,
-         S_AXI_ARESETN => S_AXI_ARESETN,
-         S_AXI_AWADDR => S_AXI_AWADDR,
-         S_AXI_AWPROT => S_AXI_AWPROT,
-         S_AXI_AWVALID => S_AXI_AWVALID,
-         S_AXI_AWREADY => S_AXI_AWREADY,
-         S_AXI_WDATA => S_AXI_WDATA,
-         S_AXI_WSTRB => S_AXI_WSTRB,
-         S_AXI_WVALID => S_AXI_WVALID,
-         S_AXI_WREADY => S_AXI_WREADY,
-         S_AXI_BRESP => S_AXI_BRESP,
-         S_AXI_BVALID => S_AXI_BVALID,
-         S_AXI_BREADY => S_AXI_BREADY,
-         S_AXI_ARADDR => S_AXI_ARADDR,
-         S_AXI_ARPROT => S_AXI_ARPROT,
-         S_AXI_ARVALID => S_AXI_ARVALID,
-         S_AXI_ARREADY => S_AXI_ARREADY,
-         S_AXI_RDATA => S_AXI_RDATA,
-         S_AXI_RRESP => S_AXI_RRESP,
-         S_AXI_RVALID => S_AXI_RVALID,
-         S_AXI_RREADY => S_AXI_RREADY,
-         axilClk => clk,
-         axilRst => rst,
-         axilReadMaster => rm,
-         axilReadSlave => rs,
+         S_AXI_ACLK      => S_AXI_ACLK,
+         S_AXI_ARESETN   => S_AXI_ARESETN,
+         S_AXI_AWADDR    => S_AXI_AWADDR,
+         S_AXI_AWPROT    => S_AXI_AWPROT,
+         S_AXI_AWVALID   => S_AXI_AWVALID,
+         S_AXI_AWREADY   => S_AXI_AWREADY,
+         S_AXI_WDATA     => S_AXI_WDATA,
+         S_AXI_WSTRB     => S_AXI_WSTRB,
+         S_AXI_WVALID    => S_AXI_WVALID,
+         S_AXI_WREADY    => S_AXI_WREADY,
+         S_AXI_BRESP     => S_AXI_BRESP,
+         S_AXI_BVALID    => S_AXI_BVALID,
+         S_AXI_BREADY    => S_AXI_BREADY,
+         S_AXI_ARADDR    => S_AXI_ARADDR,
+         S_AXI_ARPROT    => S_AXI_ARPROT,
+         S_AXI_ARVALID   => S_AXI_ARVALID,
+         S_AXI_ARREADY   => S_AXI_ARREADY,
+         S_AXI_RDATA     => S_AXI_RDATA,
+         S_AXI_RRESP     => S_AXI_RRESP,
+         S_AXI_RVALID    => S_AXI_RVALID,
+         S_AXI_RREADY    => S_AXI_RREADY,
+         axilClk         => clk,
+         axilRst         => rst,
+         axilReadMaster  => rm,
+         axilReadSlave   => rs,
          axilWriteMaster => wm,
-         axilWriteSlave => ws);
+         axilWriteSlave  => ws);
 
    U_DUT : entity surf.AxiI2cRegMasterCore
       generic map (
-         AXI_CLK_FREQ_G => 10.0E6,
-         I2C_SCL_FREQ_G => 100.0E3,
+         AXI_CLK_FREQ_G  => 10.0E6,
+         I2C_SCL_FREQ_G  => 100.0E3,
          I2C_MIN_PULSE_G => 100.0E-9,
-         DEVICE_MAP_G => (
-            0 => MakeI2cAxiLiteDevType("1101111", 8, 8, '0', '1'),
-            1 => MakeI2cAxiLiteDevType("1101010", 8, 8, '0', '1'),
-            2 => MakeI2cAxiLiteDevType("0010000", 32, 8, '1', '1'),
-            3 => MakeI2cAxiLiteDevType("0010001", 32, 8, '1', '1')),
-         REG_TABLE_EN_G => (false, false, true, true),
-         REG_TABLE_G => (3 => testTable, others => PAC1954_REG_TABLE_C))
+         DEVICE_MAP_G    => DEVICE_MAP_C,
+         REG_TABLE_EN_G  => (false, false, true, true),
+         REG_TABLE_G     => (3 => testTable, others => PAC1954_REG_TABLE_C))
       port map (
-         axiClk => clk,
-         axiRst => rst,
-         axiReadMaster => rm,
-         axiReadSlave => rs,
+         axiClk         => clk,
+         axiRst         => rst,
+         axiReadMaster  => rm,
+         axiReadSlave   => rs,
          axiWriteMaster => wm,
-         axiWriteSlave => ws,
-         sel => open,
-         i2ci => i2ci,
-         i2co => i2co);
+         axiWriteSlave  => ws,
+         sel            => open,
+         i2ci           => i2ci,
+         i2co           => i2co);
 
    -- Wired-AND open-drain bus, including peer clock stretching.
    i2ci.scl <= peerScl and (i2co.scl or i2co.scloen);
    i2ci.sda <= peerSda and (i2co.sda or i2co.sdaoen);
-   scl <= i2ci.scl;
-   sda <= i2ci.sda;
+   scl      <= i2ci.scl;
+   sda      <= i2ci.sda;
 
 end architecture rtl;
