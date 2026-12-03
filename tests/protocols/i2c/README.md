@@ -20,4 +20,6 @@ on device three covers four-byte writes; it is not in the production PAC table.
 This does not model analog behavior, sensor conversion, Xilinx I/O buffers,
 arbitration between physical masters or hardware timing. Driver checks in
 [`test_Pac1954Tmp451.py`](../../devices/test_Pac1954Tmp451.py) require actual
-Rogue/PyRogue and cover refresh/byte-pair sequencing and engineering conversion.
+Rogue/PyRogue and cover refresh/byte-pair sequencing, engineering conversion,
+and SLOW write verification with changing read-only status bits. They run in
+the CI Rogue job; simulator-only environments skip them.

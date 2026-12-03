@@ -13,6 +13,11 @@ explicit `ReadMeasurements()` snapshots: REFRESH_V, at least 1 ms settling,
 latched range/control reads, then enabled-channel values. `Refresh()` applies
 configuration and resets accumulators. Raw registers are excluded from bulk
 operations; ALERT_STATUS is read-clear. Engineering links use cached data.
+Configuration registers also retain `bulkOpEn=False` and `NoConfig`: set them
+explicitly and call `Refresh()` to apply pending settings. Generic YAML/bulk
+restore is not a supported configuration sequence. `SlowStatus` exposes the
+read-only SLOW pin bits; `SlowRefreshEnable` exposes the four writable edge
+refresh enables, so write verification ignores asynchronous pin status.
 Provide four positive `shuntResistors` in ohms; unknown values (`None`) yield
 NaN current/power. `channelNames` supplies optional display labels.
 

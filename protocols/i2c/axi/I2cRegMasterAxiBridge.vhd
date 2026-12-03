@@ -170,8 +170,8 @@ begin
                   if writeOp then
                      -- No read-modify-write on the physical I2C device. Require
                      -- all meaningful payload bytes; upper AXI lanes are ignored.
-                     for byte in 0 to entry.dataBytes-1 loop
-                        if axiWriteMaster.wstrb(byte) = '0' then
+                     for byte in 0 to 3 loop
+                        if byte < entry.dataBytes and axiWriteMaster.wstrb(byte) = '0' then
                            accessOk := false;
                            axiResp  := AXI_RESP_SLVERR_C;
                         end if;

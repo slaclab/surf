@@ -14,6 +14,9 @@ high-byte read locks its fraction only until the next register read. Raw nodes
 are excluded from bulk operations/polling; ReadTemperatures is the coherent
 readout entry point. Configuration changes require a subsequent conversion
 before temperatures use the new range. No startup writes change thermal limits.
+Raw configuration aliases also remain excluded from bulk operations and
+standard NoConfig-filtered saves. Use the named configuration/limit setters
+explicitly; generic bulk restore does not sequence the read/write aliases.
 """
 import threading
 
@@ -29,6 +32,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalHighByte',
+            description  = 'Local temperature integer byte; read immediately before LocalLowByte.',
             offset       = (0x00 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -40,6 +44,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteHighByte',
+            description  = 'Remote temperature integer byte; read immediately before RemoteLowByte.',
             offset       = (0x01 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -51,6 +56,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'Status',
+            description  = 'Conversion busy, temperature-limit and remote-diode fault flags.',
             offset       = (0x02 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -62,6 +68,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteLowByte',
+            description  = 'Remote temperature fraction in bits 7:4 (0.0625 degC/LSB).',
             offset       = (0x10 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -73,6 +80,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalLowByte',
+            description  = 'Local temperature fraction in bits 7:4 (0.0625 degC/LSB).',
             offset       = (0x15 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -84,6 +92,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ManufacturerId',
+            description  = 'Texas Instruments identification code (0x55).',
             offset       = (0xFE << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -97,6 +106,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ConfigurationRead',
+            description  = 'Alert masking, shutdown, THERM2 and temperature-range selection readback.',
             offset       = (0x03 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -108,6 +118,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ConfigurationWrite',
+            description  = 'Alert masking, shutdown, THERM2 and temperature-range selection write alias.',
             offset       = (0x09 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -128,6 +139,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ConversionRateRead',
+            description  = 'Continuous conversion-rate selection readback.',
             offset       = (0x04 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -139,6 +151,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ConversionRateWrite',
+            description  = 'Continuous conversion-rate selection write alias.',
             offset       = (0x0A << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -159,6 +172,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalHighLimitRead',
+            description  = 'Local high-temperature alert threshold readback.',
             offset       = (0x05 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -170,6 +184,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalHighLimitWrite',
+            description  = 'Local high-temperature alert threshold write alias.',
             offset       = (0x0B << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -190,6 +205,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalLowLimitRead',
+            description  = 'Local low-temperature alert threshold readback.',
             offset       = (0x06 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -201,6 +217,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalLowLimitWrite',
+            description  = 'Local low-temperature alert threshold write alias.',
             offset       = (0x0C << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -221,6 +238,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteHighLimitHighByteRead',
+            description  = 'Remote high-temperature threshold integer byte readback.',
             offset       = (0x07 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -232,6 +250,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteHighLimitHighByteWrite',
+            description  = 'Remote high-temperature threshold integer byte write alias.',
             offset       = (0x0D << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -252,6 +271,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteLowLimitHighByteRead',
+            description  = 'Remote low-temperature threshold integer byte readback.',
             offset       = (0x08 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -263,6 +283,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteLowLimitHighByteWrite',
+            description  = 'Remote low-temperature threshold integer byte write alias.',
             offset       = (0x0E << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -285,6 +306,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteOffsetHighByte',
+            description  = 'Remote-diode temperature correction integer byte.',
             offset       = (0x11 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -296,6 +318,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteOffsetLowByte',
+            description  = 'Remote-diode temperature correction fractional byte.',
             offset       = (0x12 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -307,6 +330,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteHighLimitLowByte',
+            description  = 'Remote high-temperature alert threshold fractional byte.',
             offset       = (0x13 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -318,6 +342,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteLowLimitLowByte',
+            description  = 'Remote low-temperature alert threshold fractional byte.',
             offset       = (0x14 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -329,6 +354,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RemoteThermLimit',
+            description  = 'Remote THERM trip temperature.',
             offset       = (0x19 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -340,6 +366,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'LocalThermLimit',
+            description  = 'Local THERM trip temperature.',
             offset       = (0x20 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -351,6 +378,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ThermHysteresis',
+            description  = 'Temperature drop required to release THERM.',
             offset       = (0x21 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -362,6 +390,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ConsecutiveAlert',
+            description  = 'Consecutive out-of-limit conversions required for alert assertion.',
             offset       = (0x22 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -373,6 +402,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'NFactorCorrection',
+            description  = 'Remote-diode nonideality-factor correction code.',
             offset       = (0x23 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -384,6 +414,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'DigitalFilter',
+            description  = 'Remote temperature digital-filter selection.',
             offset       = (0x24 << 2),
             bitSize      = 8,
             bitOffset    = 0,

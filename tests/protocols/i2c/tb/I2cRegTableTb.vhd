@@ -65,6 +65,11 @@ architecture rtl of I2cRegTableTb is
       2 => MakeI2cAxiLiteDevType("0010000", 32, 8, '1', '1'),
       3 => MakeI2cAxiLiteDevType("0010001", 32, 8, '1', '1'));
 
+   constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range) := (false, false, true, true);
+   constant REG_TABLE_C : I2cAxiLiteRegTableArray(DEVICE_MAP_C'range) := (
+      3      => testTable,
+      others => PAC1954_REG_TABLE_C);
+
    signal clk  : sl;
    signal rst  : sl;
    signal wm   : AxiLiteWriteMasterType;
@@ -114,8 +119,8 @@ begin
          I2C_SCL_FREQ_G  => 100.0E3,
          I2C_MIN_PULSE_G => 100.0E-9,
          DEVICE_MAP_G    => DEVICE_MAP_C,
-         REG_TABLE_EN_G  => (false, false, true, true),
-         REG_TABLE_G     => (3 => testTable, others => PAC1954_REG_TABLE_C))
+         REG_TABLE_EN_G  => REG_TABLE_EN_C,
+         REG_TABLE_G     => REG_TABLE_C)
       port map (
          axiClk         => clk,
          axiRst         => rst,

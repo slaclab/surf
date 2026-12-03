@@ -13,6 +13,9 @@ Offsets are four times the device register number; values are right justified
 by the big-endian I2cRegMaster. No seven-byte accumulator registers are exposed.
 ReadMeasurements refreshes the latched measurements before reading. Ordinary
 register reads do not refresh. BYTE_COUNT and I2C_HISPEED must remain disabled.
+Raw registers, including configuration, intentionally remain excluded from
+bulk operations and standard NoConfig-filtered saves. Configure explicitly,
+then use Refresh to apply pending settings; generic restore does not do this.
 """
 import math
 import threading
@@ -37,6 +40,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'Control',
+            description  = 'Sample mode, ALERT/GPIO functions and channel disables; applied by REFRESH.',
             offset       = (0x01 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -48,6 +52,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AccumulatorCount',
+            description  = 'Conversion count latched by REFRESH or REFRESH_V; REFRESH resets the running count.',
             offset       = (0x02 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -59,6 +64,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SmbusSettings',
+            description  = 'SMBus and GPIO status/configuration; BYTE_COUNT and I2C_HISPEED must remain disabled.',
             offset       = (0x1C << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -70,6 +76,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RangeConfig',
+            description  = 'Per-channel VSENSE and VBUS polarity/full-scale selection; applied by REFRESH.',
             offset       = (0x1D << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -80,10 +87,23 @@ class Pac1954(pr.Device):
         ))
 
         self.add(pr.RemoteVariable(
-            name         = 'Slow',
+            name         = 'SlowStatus',
+            description  = 'SLOW pin status: bit 2 current level, bit 1 rising edge, bit 0 falling edge since REFRESH.',
             offset       = (0x20 << 2),
-            bitSize      = 8,
-            bitOffset    = 0,
+            bitSize      = 3,
+            bitOffset    = 5,
+            base         = pr.UInt,
+            mode         = 'RO',
+            bulkOpEn     = False,
+            groups       = ['NoConfig'],
+        ))
+
+        self.add(pr.RemoteVariable(
+            name         = 'SlowRefreshEnable',
+            description  = 'Limited refresh enables: bits 3:0 select R_RISE, R_V_RISE, R_FALL, R_V_FALL.',
+            offset       = (0x20 << 2),
+            bitSize      = 4,
+            bitOffset    = 1,
             base         = pr.UInt,
             mode         = 'RW',
             bulkOpEn     = False,
@@ -92,6 +112,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ControlActive',
+            description  = 'Currently active sample mode, pin functions and channel disables.',
             offset       = (0x21 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -103,6 +124,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RangeActive',
+            description  = 'Currently active per-channel VSENSE and VBUS ranges.',
             offset       = (0x22 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -114,6 +136,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ControlLatched',
+            description  = 'Control settings associated with the latched measurement snapshot.',
             offset       = (0x23 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -125,6 +148,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RangeLatched',
+            description  = 'Range settings used to interpret the latched raw measurements.',
             offset       = (0x24 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -136,6 +160,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AccumulatorConfig',
+            description  = 'Per-channel selection of power, sense-voltage or bus-voltage accumulation.',
             offset       = (0x25 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -147,6 +172,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AlertStatus',
+            description  = 'Latched alert causes; reading clears status, so excluded from bulk reads.',
             offset       = (0x26 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -158,6 +184,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SlowAlert1',
+            description  = 'Routes enabled alert sources to the SLOW/ALERT1 pin.',
             offset       = (0x27 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -169,6 +196,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'GpioAlert2',
+            description  = 'Routes enabled alert sources to the GPIO/ALERT2 pin.',
             offset       = (0x28 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -180,6 +208,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AccumulatorFullnessLimits',
+            description  = 'Per-channel accumulator and sample-count fullness alert thresholds.',
             offset       = (0x29 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -191,6 +220,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AlertEnable',
+            description  = 'Enables individual voltage, current, power and accumulator alert sources.',
             offset       = (0x49 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -202,6 +232,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AccumulatorConfigActive',
+            description  = 'Currently active per-channel accumulation source selections.',
             offset       = (0x4A << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -213,6 +244,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'AccumulatorConfigLatched',
+            description  = 'Accumulation source selections associated with the latched snapshot.',
             offset       = (0x4B << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -224,6 +256,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ProductId',
+            description  = 'Device-family/product identification code.',
             offset       = (0xFD << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -235,6 +268,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'ManufacturerId',
+            description  = 'Microchip manufacturer identification code.',
             offset       = (0xFE << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -246,6 +280,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'RevisionId',
+            description  = 'Device silicon revision code.',
             offset       = (0xFF << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -275,6 +310,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverCurrentLimit[0]',
+            description  = 'Channel 1 raw overcurrent threshold; disable the alert before changing it.',
             offset       = (0x30 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -286,6 +322,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverCurrentLimit[1]',
+            description  = 'Channel 2 raw overcurrent threshold; disable the alert before changing it.',
             offset       = (0x31 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -297,6 +334,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverCurrentLimit[2]',
+            description  = 'Channel 3 raw overcurrent threshold; disable the alert before changing it.',
             offset       = (0x32 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -308,6 +346,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverCurrentLimit[3]',
+            description  = 'Channel 4 raw overcurrent threshold; disable the alert before changing it.',
             offset       = (0x33 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -319,6 +358,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderCurrentLimit[0]',
+            description  = 'Channel 1 raw undercurrent threshold; disable the alert before changing it.',
             offset       = (0x34 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -330,6 +370,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderCurrentLimit[1]',
+            description  = 'Channel 2 raw undercurrent threshold; disable the alert before changing it.',
             offset       = (0x35 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -341,6 +382,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderCurrentLimit[2]',
+            description  = 'Channel 3 raw undercurrent threshold; disable the alert before changing it.',
             offset       = (0x36 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -352,6 +394,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderCurrentLimit[3]',
+            description  = 'Channel 4 raw undercurrent threshold; disable the alert before changing it.',
             offset       = (0x37 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -363,6 +406,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverPowerLimit[0]',
+            description  = 'Channel 1 raw overpower threshold; disable the alert before changing it.',
             offset       = (0x38 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -374,6 +418,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverPowerLimit[1]',
+            description  = 'Channel 2 raw overpower threshold; disable the alert before changing it.',
             offset       = (0x39 << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -385,6 +430,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverPowerLimit[2]',
+            description  = 'Channel 3 raw overpower threshold; disable the alert before changing it.',
             offset       = (0x3A << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -396,6 +442,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverPowerLimit[3]',
+            description  = 'Channel 4 raw overpower threshold; disable the alert before changing it.',
             offset       = (0x3B << 2),
             bitSize      = 24,
             bitOffset    = 0,
@@ -407,6 +454,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverVoltageLimit[0]',
+            description  = 'Channel 1 raw overvoltage threshold; disable the alert before changing it.',
             offset       = (0x3C << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -418,6 +466,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverVoltageLimit[1]',
+            description  = 'Channel 2 raw overvoltage threshold; disable the alert before changing it.',
             offset       = (0x3D << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -429,6 +478,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverVoltageLimit[2]',
+            description  = 'Channel 3 raw overvoltage threshold; disable the alert before changing it.',
             offset       = (0x3E << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -440,6 +490,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverVoltageLimit[3]',
+            description  = 'Channel 4 raw overvoltage threshold; disable the alert before changing it.',
             offset       = (0x3F << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -451,6 +502,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderVoltageLimit[0]',
+            description  = 'Channel 1 raw undervoltage threshold; disable the alert before changing it.',
             offset       = (0x40 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -462,6 +514,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderVoltageLimit[1]',
+            description  = 'Channel 2 raw undervoltage threshold; disable the alert before changing it.',
             offset       = (0x41 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -473,6 +526,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderVoltageLimit[2]',
+            description  = 'Channel 3 raw undervoltage threshold; disable the alert before changing it.',
             offset       = (0x42 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -484,6 +538,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderVoltageLimit[3]',
+            description  = 'Channel 4 raw undervoltage threshold; disable the alert before changing it.',
             offset       = (0x43 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -495,6 +550,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverCurrentSamples',
+            description  = 'Per-channel consecutive-sample codes for overcurrent alerts: 1, 4, 8 or 16 samples.',
             offset       = (0x44 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -506,6 +562,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderCurrentSamples',
+            description  = 'Per-channel consecutive-sample codes for undercurrent alerts: 1, 4, 8 or 16 samples.',
             offset       = (0x45 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -517,6 +574,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverPowerSamples',
+            description  = 'Per-channel consecutive-sample codes for overpower alerts: 1, 4, 8 or 16 samples.',
             offset       = (0x46 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -528,6 +586,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'OverVoltageSamples',
+            description  = 'Per-channel consecutive-sample codes for overvoltage alerts: 1, 4, 8 or 16 samples.',
             offset       = (0x47 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -539,6 +598,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'UnderVoltageSamples',
+            description  = 'Per-channel consecutive-sample codes for undervoltage alerts: 1, 4, 8 or 16 samples.',
             offset       = (0x48 << 2),
             bitSize      = 8,
             bitOffset    = 0,
@@ -558,6 +618,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[0]',
+            description  = 'Channel 1 latched VBUS code; updated by ReadMeasurements.',
             offset       = (0x07 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -569,6 +630,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[0]',
+            description  = 'Channel 1 latched VSENSE code; updated by ReadMeasurements.',
             offset       = (0x0B << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -580,6 +642,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[0]',
+            description  = 'Channel 1 latched eight-sample VBUS average code; updated by ReadMeasurements.',
             offset       = (0x0F << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -591,6 +654,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[0]',
+            description  = 'Channel 1 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
             offset       = (0x13 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -602,6 +666,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[0]',
+            description  = 'Channel 1 latched VPOWER code; updated by ReadMeasurements.',
             offset       = (0x17 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -691,6 +756,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[1]',
+            description  = 'Channel 2 latched VBUS code; updated by ReadMeasurements.',
             offset       = (0x08 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -702,6 +768,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[1]',
+            description  = 'Channel 2 latched VSENSE code; updated by ReadMeasurements.',
             offset       = (0x0C << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -713,6 +780,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[1]',
+            description  = 'Channel 2 latched eight-sample VBUS average code; updated by ReadMeasurements.',
             offset       = (0x10 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -724,6 +792,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[1]',
+            description  = 'Channel 2 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
             offset       = (0x14 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -735,6 +804,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[1]',
+            description  = 'Channel 2 latched VPOWER code; updated by ReadMeasurements.',
             offset       = (0x18 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -824,6 +894,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[2]',
+            description  = 'Channel 3 latched VBUS code; updated by ReadMeasurements.',
             offset       = (0x09 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -835,6 +906,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[2]',
+            description  = 'Channel 3 latched VSENSE code; updated by ReadMeasurements.',
             offset       = (0x0D << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -846,6 +918,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[2]',
+            description  = 'Channel 3 latched eight-sample VBUS average code; updated by ReadMeasurements.',
             offset       = (0x11 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -857,6 +930,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[2]',
+            description  = 'Channel 3 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
             offset       = (0x15 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -868,6 +942,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[2]',
+            description  = 'Channel 3 latched VPOWER code; updated by ReadMeasurements.',
             offset       = (0x19 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -957,6 +1032,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[3]',
+            description  = 'Channel 4 latched VBUS code; updated by ReadMeasurements.',
             offset       = (0x0A << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -968,6 +1044,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[3]',
+            description  = 'Channel 4 latched VSENSE code; updated by ReadMeasurements.',
             offset       = (0x0E << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -979,6 +1056,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[3]',
+            description  = 'Channel 4 latched eight-sample VBUS average code; updated by ReadMeasurements.',
             offset       = (0x12 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -990,6 +1068,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[3]',
+            description  = 'Channel 4 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
             offset       = (0x16 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -1001,6 +1080,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[3]',
+            description  = 'Channel 4 latched VPOWER code; updated by ReadMeasurements.',
             offset       = (0x1A << 2),
             bitSize      = 32,
             bitOffset    = 0,

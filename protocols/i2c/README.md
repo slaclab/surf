@@ -12,8 +12,23 @@ Each 256-entry table specifies read/write permission, 1–4 payload bytes, and
 `sendByte` for command-only writes. Disabled entries return DECERR. Tables are
 compile-time generics; there is no runtime table-loading interface.
 The table generics depend on `DEVICE_MAP_G`, so the bridge, core and wrapper
-require VHDL-2008. The I2C ruckus manifest selects that file type for the entire
-`rtl`, `axi` and simulation directories.
+require VHDL-2008. They live in `axi/`, where the I2C ruckus manifest selects
+that file type. The mixed-language `rtl/` and simulation directories retain
+their default file types.
+
+Pass `REG_TABLE_EN_G` and `REG_TABLE_G` as constants with an explicit range
+matching `DEVICE_MAP_G`. Vivado 2024.1 rejects `others` aggregates written
+directly in the generic map for these dependent array generics. For example:
+
+```vhdl
+constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range) := (others => true);
+constant REG_TABLE_C : I2cAxiLiteRegTableArray(DEVICE_MAP_C'range) :=
+   (others => PAC1954_REG_TABLE_C);
+```
+
+Map those constants to `REG_TABLE_EN_G` and `REG_TABLE_G`, respectively, and
+map `DEVICE_MAP_C` to `DEVICE_MAP_G`. This example enables PAC1954 policy for
+every device; use per-device entries for a mixed bus.
 
 Each device occupies 256 AXI words when all register addresses are 8 bits:
 register `r` is at `device_base + 4*r`. Mixed wider-address fixed-width devices

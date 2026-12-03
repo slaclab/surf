@@ -5,8 +5,6 @@ for Warm TDM BICEP monitoring. Extend the existing bridge,
 core and wrapper with optional compile-time register tables; reuse the current
 wire engine. Preserve default fixed-width behavior. Add PAC1954 policy and
 PyRogue PAC1954/TMP451 drivers. The intended PR base is `pre-release`.
-The earlier BICEP integration commit `49c1168c6` is not part of this branch;
-its unmerged RSSI RX work remains on `fix/rssi-rx-keepalive-integration`.
 
 The [transport contract](../../../protocols/i2c/README.md) and
 [PAC device notes](../../../devices/Microchip/pac1954/README.md) describe access
@@ -30,6 +28,4 @@ and all eight driver cases, ruckus import, Python Flake8, and the pinned VSG
 results, not hardware acceptance.
 
 Remaining: Vivado 2024.1 integration build, bench addressing/timing/error checks,
-fitted shunt/range confirmation and temperature calibration. Parent Warm TDM
-plan tracks full board-tree integration and board acceptance. Warm TDM's
-parent-repository integration changes remain separate from this SURF branch.
+fitted shunt/range confirmation and temperature calibration.

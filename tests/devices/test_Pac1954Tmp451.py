@@ -7,9 +7,14 @@
 # copied, modified, propagated, or distributed except according to the terms
 # contained in the LICENSE.txt file.
 #-----------------------------------------------------------------------------
-# Real Rogue transactions against independent register-window memory. Check
-# refresh ordering/delay, byte pairing, conversions, write aliases, disabled
-# channels and error propagation. This is not a sensor conversion/thermal model.
+# Test methodology:
+# - Sweep: PAC polarity/range modes, SLOW status bits and TMP temperature ranges.
+# - Stimulus: Actual Rogue transactions against independent register memory,
+#   including changing read-only SLOW bits and rejected writable-bit updates.
+# - Checks: Snapshot conversions, byte pairing, aliases, masked write verification,
+#   bulk-operation exclusions, disabled channels and error propagation.
+# - Timing: REFRESH settling is at least 1 ms; each TMP byte pair is consecutive.
+#   This is not a sensor conversion/thermal model.
 import math
 import time
 
@@ -30,6 +35,8 @@ class MonitorMemory(rim.Slave):
         self.accesses = []
         self.fail = None
         self.tmp = tmp
+        self.slow_status_on_write = 0
+        self.slow_write_mask = 0x1E
 
     def _doTransaction(self, transaction):
         with transaction.lock():
@@ -46,6 +53,11 @@ class MonitorMemory(rim.Slave):
                 data = bytearray(4)
                 transaction.getData(data, 0)
                 self.values[reg] = int.from_bytes(data, 'little')
+                if not self.tmp and reg == 0x20:
+                    # DS20006539F: bits 7:5 are asynchronous pin status, bits
+                    # 4:1 are writable and bit 0 always reads zero.
+                    self.values[reg] = ((self.values[reg] & self.slow_write_mask)
+                                        | self.slow_status_on_write)
                 if self.tmp and 0x09 <= reg <= 0x0E:
                     self.values[reg-6] = self.values[reg]
             else:
@@ -96,6 +108,27 @@ def test_pac_snapshot(monitor_root, ranges, raw_v, raw_s, raw_p, voltage, curren
     sensor.readAndCheckBlocks()
     sensor.writeAndVerifyBlocks(force=True)
     assert memory.accesses == []
+
+
+@pytest.mark.parametrize('status', [0x00, 0x80, 0xE0])
+def test_pac_slow_write_verification(monitor_root, status):
+    sensor, memory = monitor_root(Pac1954)
+    assert sensor.SlowStatus.get() == 0
+    memory.slow_status_on_write = status
+    sensor.SlowRefreshEnable.set(0xF)
+    assert memory.values[0x20] == status | 0x1E
+    assert sensor.SlowStatus.get() == status >> 5
+    assert sensor.SlowRefreshEnable.get() == 0xF
+    sensor.SlowRefreshEnable.set(0x5)
+    assert memory.values[0x20] == status | 0x0A
+
+
+def test_pac_slow_writable_bits_still_verify(monitor_root):
+    sensor, memory = monitor_root(Pac1954)
+    memory.slow_status_on_write = 0xE0
+    memory.slow_write_mask = 0x0E  # Simulate a device rejecting R_RISE.
+    with pytest.raises(rogue.GeneralError, match='Verify error'):
+        sensor.SlowRefreshEnable.set(0xF)
 
 
 def test_pac_controls_and_errors(monitor_root):
