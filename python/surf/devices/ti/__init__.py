@@ -27,3 +27,4 @@ from surf.devices.ti._Lmx2615           import *
 from surf.devices.ti._Pca9535           import *
 from surf.devices.ti._Tmp461            import *
 from surf.devices.ti._UCD92xx           import *
+from surf.devices.ti._Tmp451 import *
