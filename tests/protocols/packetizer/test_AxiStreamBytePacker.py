@@ -12,8 +12,8 @@
 # - Sweep: Use a standalone `AxiStreamBytePacker` wrapper with several
 #   compressed-keep input/output byte-width pairs.
 # - Stimulus: Drive one input beat per clock because this RTL intentionally has
-#   no ready handshake, using partial keeps, exact-width terminal beats, and
-#   reset while a partial packed word is buffered.
+#   no ready handshake, using partial keeps, exact-width terminal beats,
+#   empty terminal beats, and reset while a partial packed word is buffered.
 # - Checks: The output valid pulses must contain compacted payload bytes in
 #   arrival order, matching per-byte `TUSER`, compressed `TKEEP`, and `TLAST`
 #   only on frame-terminating words.
@@ -224,6 +224,41 @@ async def zero_keep_beat_is_ignored_test(dut):
         user_values=list(range(0x60, 0x60 + len(payload))),
         last=1,
     )
+
+
+@cocotb.test()
+async def empty_last_preserves_frame_boundary_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # An empty terminal beat must flush the buffered bytes before the next
+    # frame, without contributing its data or user bits.
+    first = bytes(range(0x10, 0x10 + tb.slave_bytes))
+    second = bytes(range(0x40, 0x40 + tb.slave_bytes))
+    rx_task = cocotb.start_soon(recv_valid_pulses(tb.sink, 2, clk=dut.axisClk))
+    await send_unpaced_beats(
+        tb.source,
+        [
+            byte_packer_source_beat(first, user_values=[0x20] * len(first)),
+            AxisBeat(
+                data=(1 << (8 * tb.slave_bytes)) - 1,
+                keep=0,
+                last=1,
+                user=(1 << (8 * tb.slave_bytes)) - 1,
+            ),
+        ],
+        clk=dut.axisClk,
+    )
+    await send_unpaced_beats(
+        tb.source,
+        [byte_packer_source_beat(second, last=1, user_values=[0x50] * len(second))],
+        clk=dut.axisClk,
+    )
+    rx_beats = await with_timeout(rx_task, 2, "us")
+
+    assert_packed_beat(rx_beats[0], payload=first, user_values=[0x20] * len(first), last=1)
+    assert_packed_beat(rx_beats[1], payload=second, user_values=[0x50] * len(second), last=1)
+    await assert_no_output(tb.sink, clk=dut.axisClk, cycles=4)
 
 
 @cocotb.test()

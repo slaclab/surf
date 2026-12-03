@@ -143,6 +143,18 @@ begin
                end if;
             end if;
          end loop;
+
+         -- An empty terminal transfer still completes the frame
+         if (r.inTop = -1) and (r.inMaster.tLast = '1') then
+            if v.curMaster.tValid = '0' then
+               v.curMaster.tValid := '1';
+               v.curMaster.tLast  := '1';
+            else
+               v.nxtMaster.tValid := '1';
+               v.nxtMaster.tLast  := '1';
+            end if;
+            v.byteCount := 0;
+         end if;
       end if;
 
       -- Reset
