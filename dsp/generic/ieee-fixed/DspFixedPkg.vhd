@@ -3,11 +3,16 @@
 -------------------------------------------------------------------------------
 -- Description: Fixed point math functions on two's complement (signed) and
 --              unsigned vectors: range constants, magnitude, saturation,
---              rounding and saturating shifts, saturating add/subtract, real
---              to Q format conversion, clamp and complex magnitude
---              approximations. All are combinational and sized from their
---              arguments, so they drop into a pipeline stage or an
---              elaboration time constant.
+--              rounding and saturating shifts, saturating add/subtract, clamp
+--              and complex magnitude approximations. All are combinational
+--              and sized from their arguments, so they drop into a pipeline
+--              stage or an elaboration time constant.
+--
+-- The arithmetic is done by the VHDL-2008 ieee.fixed_pkg (sfixed/ufixed result
+-- sizing, saturation and rounding). These functions spare a numeric_std
+-- datapath the conversions and add the rounding rules that package lacks.
+-- Use ieee.fixed_pkg directly for what it already provides, such as real
+-- conversion (to_sfixed, to_ufixed and to_real).
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -21,7 +26,8 @@
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use ieee.math_real.all;
+use ieee.fixed_pkg.all;
+use ieee.fixed_float_types.all;
 
 library surf;
 use surf.StdRtlPkg.all;
@@ -70,12 +76,6 @@ package DspFixedPkg is
    function addSat (a, b : unsigned) return unsigned;
    function subSat (a, b : unsigned) return unsigned;  -- clamped at zero
 
-   -- Real conversion for constants and coefficient tables, 32 bits at most
-   function toFixed (x : real; width : positive; fracBits : natural) return slv;  -- real to Q format, rounded and clamped
-   function toReal (x : signed; fracBits : natural) return real;
-   function toReal (x : unsigned; fracBits : natural) return real;
-   function toReal (x : slv; fracBits : natural) return real;  -- two's complement
-
    -- Bound x to lo..hi
    function clamp (x, lo, hi : integer) return integer;
    function clamp (x, lo, hi : signed) return signed;
@@ -94,38 +94,34 @@ package body DspFixedPkg is
    -----------------------------------------------------------------------------
    function maxSigned (width : positive)
       return signed is
-      variable ret : signed(width-1 downto 0) := (others => '1');
+      constant RET_C : sfixed(width-1 downto 0) := saturate(width-1, 0);
    begin
-      ret(width-1) := '0';
-      return ret;
+      return to_signed(RET_C, width, fixed_wrap, fixed_truncate);
    end function;
 
    function minSigned (width : positive)
       return signed is
-      variable ret : signed(width-1 downto 0) := (others => '0');
    begin
-      ret(width-1) := '1';
-      return ret;
+      return not maxSigned(width);
    end function;
 
    function maxUnsigned (width : positive)
       return unsigned is
-      constant RET_C : unsigned(width-1 downto 0) := (others => '1');
+      constant RET_C : ufixed(width-1 downto 0) := saturate(width-1, 0);
    begin
-      return RET_C;
+      return to_unsigned(RET_C, width, fixed_wrap, fixed_truncate);
    end function;
 
    -----------------------------------------------------------------------------
    -- Magnitude and negation
    -----------------------------------------------------------------------------
-   -- |x| of a two's complement vector, one bit wider than x so the most
-   -- negative value (for example -32768 of 16 bits) does not overflow
+   -- |x| of a two's complement vector. The sfixed abs returns one more bit
+   -- than x, so the most negative value (for example -32768 of 16 bits) does
+   -- not overflow
    function absMag (x : signed)
       return unsigned is
-      variable ext : signed(x'length downto 0);
    begin
-      ext := resize(x, x'length+1);
-      return unsigned(abs(ext));
+      return unsigned(to_slv(abs(to_sfixed(x))));
    end function;
 
    -- SLV variant
@@ -140,14 +136,14 @@ package body DspFixedPkg is
    function absSat (x : signed)
       return signed is
    begin
-      return saturate(signed(absMag(x)), x'length);
+      return to_signed(abs(to_sfixed(x)), x'length, fixed_saturate, fixed_truncate);
    end function;
 
    -- -x kept in the width of x, the most negative value clamps
    function negSat (x : signed)
       return signed is
    begin
-      return saturate(-resize(x, x'length+1), x'length);
+      return to_signed(-to_sfixed(x), x'length, fixed_saturate, fixed_truncate);
    end function;
 
    -----------------------------------------------------------------------------
@@ -158,50 +154,28 @@ package body DspFixedPkg is
    function saturate (x : signed; width : positive)
       return signed is
    begin
-      if (x'length <= width) then
-         return resize(x, width);
-      end if;
-      if (x > resize(maxSigned(width), x'length)) then
-         return maxSigned(width);
-      elsif (x < resize(minSigned(width), x'length)) then
-         return minSigned(width);
-      else
-         return resize(x, width);
-      end if;
+      return to_signed(to_sfixed(x), width, fixed_saturate, fixed_truncate);
    end function;
 
    -- Unsigned variant
    function saturate (x : unsigned; width : positive)
       return unsigned is
    begin
-      if (x'length <= width) then
-         return resize(x, width);
-      end if;
-      if (x > resize(maxUnsigned(width), x'length)) then
-         return maxUnsigned(width);
-      else
-         return resize(x, width);
-      end if;
+      return to_unsigned(to_ufixed(x), width, fixed_saturate, fixed_truncate);
    end function;
 
-   -- True when saturate(x, width) would return x unchanged: the test for an
+   -- True when saturate(x, width) returns x unchanged: the test for an
    -- overflow flag next to a saturating datapath
    function inRange (x : signed; width : positive)
       return boolean is
    begin
-      if (x'length <= width) then
-         return true;
-      end if;
-      return (x <= resize(maxSigned(width), x'length)) and (x >= resize(minSigned(width), x'length));
+      return (saturate(x, width) = x);
    end function;
 
    function inRange (x : unsigned; width : positive)
       return boolean is
    begin
-      if (x'length <= width) then
-         return true;
-      end if;
-      return (x <= resize(maxUnsigned(width), x'length));
+      return (saturate(x, width) = x);
    end function;
 
    -----------------------------------------------------------------------------
@@ -210,116 +184,63 @@ package body DspFixedPkg is
    -- Divide a two's complement vector by 2^n, rounded to the nearest integer
    -- with the tie rule of mode (ROUND_TRUNC_C floors instead). The result has
    -- the width of x: no rounded result can exceed it once n is at least 1.
+   -- The ranges do not depend on n, so n can be a signal.
+   --
+   -- ieee.fixed_pkg rounds by fixed_truncate (floor) or fixed_round (ties to
+   -- even) only. The other tie rules add one to the floor, decided from the
+   -- 1/2 bit of the quotient and the bits below it.
    function shiftRightRound (x : signed; n : natural; mode : RoundModeType := ROUND_HALF_UP_C)
       return signed is
-      constant NEGATIVE_C : boolean := (x(x'left) = '1');
-      variable ext        : signed(x'length downto 0);
-      variable ret        : signed(x'length downto 0) := (others => '0');
-      variable dropped    : unsigned(x'length downto 0);
-      variable half       : unsigned(x'length downto 0) := (others => '0');
-      variable above      : boolean;
-      variable tie        : boolean;
-      variable inc        : boolean;
+      -- x/2^n with one more fraction bit than x has bits: once n shifts bits
+      -- out below that, |x/2^n| is under one quarter and they cannot change
+      -- the result
+      variable q     : sfixed(x'length-1 downto -(x'length+1));
+      variable ret   : sfixed(x'length downto 0);  -- one bit of headroom for the rounding carry
+      variable half  : boolean;         -- q is half or more above its floor
+      variable above : boolean;         -- q is more than half above its floor
+      variable inc   : boolean;
    begin
-      if (n = 0) then
-         return resize(x, x'length);
-      end if;
-      -- |x|/2^n is below one half: zero, or minus one when flooring a negative value
-      if (n > x'length) then
-         if (mode = ROUND_TRUNC_C) and NEGATIVE_C then
-            ret := (others => '1');
-         end if;
-         return resize(ret, x'length);
-      end if;
-      -- Floor, with one bit of headroom for the rounding carry
-      ext := resize(x, x'length+1);
-      ret := shift_right(ext, n);
-      -- The discarded bits against one half
-      dropped := unsigned(ext);
-      for k in dropped'range loop
-         if (k >= n) then
-            dropped(k) := '0';
-         end if;
-      end loop;
-      half(n-1) := '1';
-      above     := (dropped > half);
-      tie       := (dropped = half);
+      q     := shift_right(resize(to_sfixed(x), q, fixed_wrap, fixed_truncate), n);
+      ret   := resize(q, ret, fixed_wrap, fixed_truncate);
+      half  := (q(-1) = '1');
+      above := half and (uOr(to_slv(q(-2 downto q'low))) = '1');
       case mode is
          when ROUND_TRUNC_C     => inc := false;
-         when ROUND_HALF_UP_C   => inc := above or tie;
+         when ROUND_HALF_UP_C   => inc := half;
          when ROUND_HALF_DOWN_C => inc := above;
-         when ROUND_HALF_AWAY_C => inc := above or (tie and not NEGATIVE_C);
-         when ROUND_HALF_ZERO_C => inc := above or (tie and NEGATIVE_C);
-         when ROUND_HALF_EVEN_C => inc := above or (tie and (ret(0) = '1'));
-         when ROUND_HALF_ODD_C  => inc := above or (tie and (ret(0) = '0'));
+         when ROUND_HALF_AWAY_C => inc := above or (half and (q(q'high) = '0'));
+         when ROUND_HALF_ZERO_C => inc := above or (half and (q(q'high) = '1'));
+         when ROUND_HALF_EVEN_C =>
+            ret := resize(q, ret, fixed_wrap, fixed_round);
+            inc := false;
+         when ROUND_HALF_ODD_C => inc := above or (half and (ret(0) = '0'));
       end case;
       if (inc) then
-         ret := ret + 1;
+         ret := resize(ret + 1, ret, fixed_wrap, fixed_truncate);
       end if;
-      return resize(ret, x'length);
+      return to_signed(ret, x'length, fixed_wrap, fixed_truncate);
    end function;
 
    -- Unsigned variant: the symmetric modes behave like their positive half
    function shiftRightRound (x : unsigned; n : natural; mode : RoundModeType := ROUND_HALF_UP_C)
       return unsigned is
-      variable ext     : unsigned(x'length downto 0);
-      variable ret     : unsigned(x'length downto 0) := (others => '0');
-      variable dropped : unsigned(x'length downto 0);
-      variable half    : unsigned(x'length downto 0) := (others => '0');
-      variable above   : boolean;
-      variable tie     : boolean;
-      variable inc     : boolean;
+      variable ret : signed(x'length downto 0);
    begin
-      if (n = 0) then
-         return resize(x, x'length);
-      end if;
-      -- x/2^n is below one half
-      if (n > x'length) then
-         return resize(ret, x'length);
-      end if;
-      -- Floor, with one bit of headroom for the rounding carry
-      ext := resize(x, x'length+1);
-      ret := shift_right(ext, n);
-      -- The discarded bits against one half
-      dropped := ext;
-      for k in dropped'range loop
-         if (k >= n) then
-            dropped(k) := '0';
-         end if;
-      end loop;
-      half(n-1) := '1';
-      above     := (dropped > half);
-      tie       := (dropped = half);
-      case mode is
-         when ROUND_TRUNC_C     => inc := false;
-         when ROUND_HALF_UP_C   => inc := above or tie;
-         when ROUND_HALF_DOWN_C => inc := above;
-         when ROUND_HALF_AWAY_C => inc := above or tie;
-         when ROUND_HALF_ZERO_C => inc := above;
-         when ROUND_HALF_EVEN_C => inc := above or (tie and (ret(0) = '1'));
-         when ROUND_HALF_ODD_C  => inc := above or (tie and (ret(0) = '0'));
-      end case;
-      if (inc) then
-         ret := ret + 1;
-      end if;
-      return resize(ret, x'length);
+      ret := shiftRightRound(signed(resize(x, x'length+1)), n, mode);
+      return unsigned(ret(x'length-1 downto 0));
    end function;
 
    -- Multiply by 2^n in the width of x, clamped instead of losing the top bits
    function shiftLeftSat (x : signed; n : natural)
       return signed is
-      variable ext : signed(x'length+n-1 downto 0);
    begin
-      ext := shift_left(resize(x, x'length+n), n);
-      return saturate(ext, x'length);
+      return to_signed(scalb(to_sfixed(x), n), x'length, fixed_saturate, fixed_truncate);
    end function;
 
    function shiftLeftSat (x : unsigned; n : natural)
       return unsigned is
-      variable ext : unsigned(x'length+n-1 downto 0);
    begin
-      ext := shift_left(resize(x, x'length+n), n);
-      return saturate(ext, x'length);
+      return to_unsigned(scalb(to_ufixed(x), n), x'length, fixed_saturate, fixed_truncate);
    end function;
 
    -- Drop n fractional bits with rounding, then clamp to width bits: the
@@ -339,90 +260,39 @@ package body DspFixedPkg is
    -----------------------------------------------------------------------------
    -- Saturating add and subtract
    -----------------------------------------------------------------------------
-   -- Clamped to the representable range of the wider operand instead of wrapping
+   -- Clamped to the representable range of the wider operand instead of
+   -- wrapping. The sfixed/ufixed sum and difference carry the extra bit.
    function addSat (a, b : signed)
       return signed is
       constant WIDTH_C : positive := ite(a'length > b'length, a'length, b'length);
-      variable sum     : signed(WIDTH_C downto 0);
    begin
-      sum := resize(a, WIDTH_C+1) + resize(b, WIDTH_C+1);
-      return saturate(sum, WIDTH_C);
+      return to_signed(to_sfixed(a) + to_sfixed(b), WIDTH_C, fixed_saturate, fixed_truncate);
    end function;
 
    function subSat (a, b : signed)
       return signed is
       constant WIDTH_C : positive := ite(a'length > b'length, a'length, b'length);
-      variable diff    : signed(WIDTH_C downto 0);
    begin
-      diff := resize(a, WIDTH_C+1) - resize(b, WIDTH_C+1);
-      return saturate(diff, WIDTH_C);
+      return to_signed(to_sfixed(a) - to_sfixed(b), WIDTH_C, fixed_saturate, fixed_truncate);
    end function;
 
    -- Unsigned variants
    function addSat (a, b : unsigned)
       return unsigned is
       constant WIDTH_C : positive := ite(a'length > b'length, a'length, b'length);
-      variable sum     : unsigned(WIDTH_C downto 0);
    begin
-      sum := resize(a, WIDTH_C+1) + resize(b, WIDTH_C+1);
-      return saturate(sum, WIDTH_C);
+      return to_unsigned(to_ufixed(a) + to_ufixed(b), WIDTH_C, fixed_saturate, fixed_truncate);
    end function;
 
    -- Clamped at zero
    function subSat (a, b : unsigned)
       return unsigned is
       constant WIDTH_C : positive := ite(a'length > b'length, a'length, b'length);
-      variable diff    : unsigned(WIDTH_C-1 downto 0) := (others => '0');
    begin
       if (a > b) then
-         diff := resize(a, WIDTH_C) - resize(b, WIDTH_C);
+         return to_unsigned(to_ufixed(a) - to_ufixed(b), WIDTH_C, fixed_wrap, fixed_truncate);
       end if;
-      return diff;
-   end function;
-
-   -----------------------------------------------------------------------------
-   -- Real conversion
-   -----------------------------------------------------------------------------
-   -- Real to two's complement Q format: width bits with fracBits of them
-   -- fractional, rounded to the nearest code (ties away from zero) and clamped
-   -- to the representable range. Meant for constants and coefficient tables.
-   -- The integer arithmetic limits width to 32 bits.
-   function toFixed (x : real; width : positive; fracBits : natural)
-      return slv is
-      constant MAX_C : real := 2.0**(width-1) - 1.0;
-      constant MIN_C : real := -(2.0**(width-1));
-      variable code  : real;
-   begin
-      assert (width <= 32) report "toFixed() - width must be 32 bits or less" severity failure;
-      code := round(x * 2.0**fracBits);
-      if (code > MAX_C) then
-         code := MAX_C;
-      elsif (code < MIN_C) then
-         code := MIN_C;
-      end if;
-      return slv(to_signed(integer(code), width));
-   end function;
-
-   -- Q format to real, the inverse of toFixed. 32 bits at most (31 unsigned)
-   function toReal (x : signed; fracBits : natural)
-      return real is
-   begin
-      assert (x'length <= 32) report "toReal() - x must be 32 bits or less" severity failure;
-      return real(to_integer(x)) / 2.0**fracBits;
-   end function;
-
-   function toReal (x : unsigned; fracBits : natural)
-      return real is
-   begin
-      assert (x'length <= 31) report "toReal() - x must be 31 bits or less" severity failure;
-      return real(to_integer(x)) / 2.0**fracBits;
-   end function;
-
-   -- SLV variant, two's complement
-   function toReal (x : slv; fracBits : natural)
-      return real is
-   begin
-      return toReal(signed(x), fracBits);
+      return to_unsigned(0, WIDTH_C);
    end function;
 
    -----------------------------------------------------------------------------
@@ -475,7 +345,7 @@ package body DspFixedPkg is
       return unsigned is
       constant WIDTH_C : positive := ite(i'length > q'length, i'length, q'length) + 1;
    begin
-      return resize(absMag(i), WIDTH_C) + resize(absMag(q), WIDTH_C);
+      return to_unsigned(to_ufixed(absMag(i)) + to_ufixed(absMag(q)), WIDTH_C, fixed_wrap, fixed_truncate);
    end function;
 
    -- max(|I|,|Q|) underestimates |I+jQ| by up to sqrt(2)

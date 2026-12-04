@@ -3,8 +3,7 @@
 -------------------------------------------------------------------------------
 -- Description: cocotb wrapper exposing the DspFixedPkg functions on ports.
 --              Combinational: the outputs follow a, b, n and rndMode. The
---              toFixed, toReal and range constants are evaluated at
---              elaboration.
+--              range constants are evaluated at elaboration.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -60,36 +59,10 @@ entity DspFixedPkgTestWrapper is
       -- Range constants
       maxS8         : out slv(7 downto 0);   -- maxSigned(8)   = 0x7F
       minS8         : out slv(7 downto 0);   -- minSigned(8)   = 0x80
-      maxU8         : out slv(7 downto 0);   -- maxUnsigned(8) = 0xFF
-      -- toFixed constants
-      fixedHalf     : out slv(15 downto 0);  -- toFixed(0.5, 16, 15)   = 0x4000
-      fixedMinusOne : out slv(15 downto 0);  -- toFixed(-1.0, 16, 15)  = 0x8000
-      fixedSatHi    : out slv(15 downto 0);  -- toFixed(1.0, 16, 15)   = 0x7FFF (clamped)
-      fixedSatLo    : out slv(15 downto 0);  -- toFixed(-1.5, 16, 15)  = 0x8000 (clamped)
-      fixedTenth    : out slv(15 downto 0);  -- toFixed(0.1, 16, 12)   = 410
-      fixedNeg      : out slv(7 downto 0);   -- toFixed(-0.3, 8, 4)    = -5
-      fixedTie      : out slv(7 downto 0);   -- toFixed(2.5, 8, 0)     = 3 (ties away from zero)
-      fixedTieNeg   : out slv(7 downto 0);   -- toFixed(-2.5, 8, 0)    = -3
-      fixedInt      : out slv(31 downto 0);  -- toFixed(-3.0, 32, 0)   = -3
-      -- toReal round trips
-      toRealOk      : out sl);
+      maxU8         : out slv(7 downto 0));  -- maxUnsigned(8) = 0xFF
 end entity DspFixedPkgTestWrapper;
 
 architecture rtl of DspFixedPkgTestWrapper is
-
-   constant TENTH_C : slv(15 downto 0) := toFixed(0.1, 16, 12);
-
-   function toRealChecks return sl is
-   begin
-      if (abs(toReal(TENTH_C, 12) - 410.0/4096.0) < 1.0E-12) and
-         (abs(toReal(to_signed(-5, 8), 4) + 0.3125) < 1.0E-12) and
-         (abs(toReal(to_unsigned(400, 16), 8) - 1.5625) < 1.0E-12) and
-         (abs(toReal(std_logic_vector'(x"8000"), 15) + 1.0) < 1.0E-12) then
-         return '1';
-      else
-         return '0';
-      end if;
-   end function;
 
    signal shift : natural range 0 to 31;
    signal mode  : RoundModeType;
@@ -130,17 +103,5 @@ begin
    maxS8 <= slv(maxSigned(8));
    minS8 <= slv(minSigned(8));
    maxU8 <= slv(maxUnsigned(8));
-
-   fixedHalf     <= toFixed(0.5, 16, 15);
-   fixedMinusOne <= toFixed(-1.0, 16, 15);
-   fixedSatHi    <= toFixed(1.0, 16, 15);
-   fixedSatLo    <= toFixed(-1.5, 16, 15);
-   fixedTenth    <= TENTH_C;
-   fixedNeg      <= toFixed(-0.3, 8, 4);
-   fixedTie      <= toFixed(2.5, 8, 0);
-   fixedTieNeg   <= toFixed(-2.5, 8, 0);
-   fixedInt      <= toFixed(-3.0, 32, 0);
-
-   toRealOk <= toRealChecks;
 
 end architecture rtl;

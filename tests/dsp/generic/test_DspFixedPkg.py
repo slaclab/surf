@@ -20,8 +20,7 @@
 #   saturating |x|, saturating negate, saturation at the rails and the matching
 #   in-range flag, all rounding tie rules, saturating left shift, round then
 #   saturate rescale, saturating add/subtract (including mixed widths), clamp,
-#   |I|+|Q|, max(|I|,|Q|), the range constants and the toFixed/toReal constants
-#   evaluated at elaboration.
+#   |I|+|Q|, max(|I|,|Q|) and the range constants evaluated at elaboration.
 # - Timing: The wrapper is combinational, so each vector is sampled after a
 #   1 ns settle.
 
@@ -90,13 +89,6 @@ def shr_round(value: int, n: int, mode: int) -> int:
     return quotient + 1 if increment else quotient
 
 
-def to_fixed(value: float, width: int, frac_bits: int) -> int:
-    scaled = value * (1 << frac_bits)
-    # Round half away from zero, as ieee.math_real.round does
-    code = int(abs(scaled) + 0.5) * (1 if scaled >= 0 else -1)
-    return to_unsigned(sat_s(code, width), width)
-
-
 class TB:
     def __init__(self, dut):
         self.dut = dut
@@ -131,20 +123,6 @@ async def constants_test(dut):
     assert tb.out("maxS8") == 0x7F
     assert tb.out("minS8") == 0x80
     assert tb.out("maxU8") == 0xFF
-
-    assert tb.out("fixedHalf") == 0x4000
-    assert tb.out("fixedMinusOne") == 0x8000
-    assert tb.out("fixedSatHi") == 0x7FFF
-    assert tb.out("fixedSatLo") == 0x8000
-    assert tb.out("fixedTenth") == 410
-    assert tb.out("fixedNeg") == to_unsigned(-5, 8)
-    assert tb.out("fixedTie") == 3
-    assert tb.out("fixedTieNeg") == to_unsigned(-3, 8)
-    assert tb.out("fixedInt") == to_unsigned(-3, 32)
-    assert tb.out("fixedHalf") == to_fixed(0.5, 16, 15)
-    assert tb.out("fixedTenth") == to_fixed(0.1, 16, 12)
-    assert tb.out("fixedNeg") == to_fixed(-0.3, 8, 4)
-    assert tb.out("toRealOk") == 1
 
 
 @cocotb.test()
