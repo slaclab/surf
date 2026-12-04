@@ -9,6 +9,9 @@
 -- This module does not downsize and creates more complex combinatorial logic
 -- than in AxiStreamResize.
 -- Ready handshaking is not supported.
+-- An empty terminal transfer (tKeep=0, tLast=1) still terminates the frame:
+-- it completes the buffered word, or is forwarded as a tKeep=0/tLast=1 word
+-- when no bytes are buffered.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
