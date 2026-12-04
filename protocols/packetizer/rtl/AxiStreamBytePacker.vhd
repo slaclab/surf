@@ -63,12 +63,23 @@ architecture rtl of AxiStreamBytePacker is
       outMaster : AxiStreamMasterType;
    end record RegType;
 
+   -- Packing words start with tKeep cleared: one bit is set per packed byte
+   constant PACK_MASTER_INIT_C : AxiStreamMasterType := (
+      tValid => '0',
+      tData  => (others => '0'),
+      tStrb  => (others => '1'),
+      tKeep  => (others => '0'),
+      tLast  => '0',
+      tDest  => (others => '0'),
+      tId    => (others => '0'),
+      tUser  => (others => '0'));
+
    constant REG_INIT_C : RegType := (
       byteCount => 0,
       inTop     => 0,
       inMaster  => AXI_STREAM_MASTER_INIT_C,
-      curMaster => AXI_STREAM_MASTER_INIT_C,
-      nxtMaster => AXI_STREAM_MASTER_INIT_C,
+      curMaster => PACK_MASTER_INIT_C,
+      nxtMaster => PACK_MASTER_INIT_C,
       outMaster => AXI_STREAM_MASTER_INIT_C);
 
    signal r   : RegType := REG_INIT_C;
@@ -96,8 +107,7 @@ begin
       if r.curMaster.tValid = '1' then
          v.outMaster       := r.curMaster;
          v.curMaster       := r.nxtMaster;
-         v.nxtMaster       := AXI_STREAM_MASTER_INIT_C;
-         v.nxtMaster.tKeep := (others => '0');
+         v.nxtMaster       := PACK_MASTER_INIT_C;
       else
          v.outMaster := AXI_STREAM_MASTER_INIT_C;
       end if;
@@ -162,9 +172,7 @@ begin
 
       -- Reset
       if (RST_ASYNC_G = false and axiRst = '1') then
-         v                 := REG_INIT_C;
-         v.curMaster.tKeep := (others => '0');
-         v.nxtMaster.tKeep := (others => '0');
+         v := REG_INIT_C;
       end if;
 
       rin <= v;

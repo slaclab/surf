@@ -10,7 +10,8 @@
 
 # Test methodology:
 # - Sweep: Use a standalone `AxiStreamBytePacker` wrapper with several
-#   compressed-keep input/output byte-width pairs.
+#   compressed-keep input/output byte-width pairs, plus one `RST_ASYNC_G`
+#   case.
 # - Stimulus: Drive one input beat per clock because this RTL intentionally has
 #   no ready handshake, using partial keeps, exact-width terminal beats,
 #   empty terminal beats (with and without buffered bytes, and right after a
@@ -370,6 +371,7 @@ async def output_ready_is_ignored_test(dut):
         pytest.param({"SLAVE_BYTES_G": 4, "MASTER_BYTES_G": 8}, id="comp_keep_4_to_8"),
         pytest.param({"SLAVE_BYTES_G": 5, "MASTER_BYTES_G": 7}, id="comp_keep_5_to_7"),
         pytest.param({"SLAVE_BYTES_G": 7, "MASTER_BYTES_G": 8}, id="comp_keep_7_to_8"),
+        pytest.param({"SLAVE_BYTES_G": 4, "MASTER_BYTES_G": 8, "RST_ASYNC_G": True}, id="comp_keep_4_to_8_async_rst"),
     ],
 )
 def test_AxiStreamBytePacker(parameters):
