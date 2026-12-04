@@ -9,6 +9,9 @@
 -- This module does not downsize and creates more complex combinatorial logic
 -- than in AxiStreamResize.
 -- Ready handshaking is not supported.
+-- An empty terminal transfer (tKeep=0, tLast=1) still terminates the frame:
+-- it completes the buffered word, or is forwarded as a tKeep=0/tLast=1 word
+-- when no bytes are buffered.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -60,12 +63,23 @@ architecture rtl of AxiStreamBytePacker is
       outMaster : AxiStreamMasterType;
    end record RegType;
 
+   -- Packing words start with tKeep cleared: one bit is set per packed byte
+   constant PACK_MASTER_INIT_C : AxiStreamMasterType := (
+      tValid => '0',
+      tData  => (others => '0'),
+      tStrb  => (others => '1'),
+      tKeep  => (others => '0'),
+      tLast  => '0',
+      tDest  => (others => '0'),
+      tId    => (others => '0'),
+      tUser  => (others => '0'));
+
    constant REG_INIT_C : RegType := (
       byteCount => 0,
       inTop     => 0,
       inMaster  => AXI_STREAM_MASTER_INIT_C,
-      curMaster => AXI_STREAM_MASTER_INIT_C,
-      nxtMaster => AXI_STREAM_MASTER_INIT_C,
+      curMaster => PACK_MASTER_INIT_C,
+      nxtMaster => PACK_MASTER_INIT_C,
       outMaster => AXI_STREAM_MASTER_INIT_C);
 
    signal r   : RegType := REG_INIT_C;
@@ -93,8 +107,7 @@ begin
       if r.curMaster.tValid = '1' then
          v.outMaster       := r.curMaster;
          v.curMaster       := r.nxtMaster;
-         v.nxtMaster       := AXI_STREAM_MASTER_INIT_C;
-         v.nxtMaster.tKeep := (others => '0');
+         v.nxtMaster       := PACK_MASTER_INIT_C;
       else
          v.outMaster := AXI_STREAM_MASTER_INIT_C;
       end if;
@@ -143,13 +156,23 @@ begin
                end if;
             end if;
          end loop;
+
+         -- An empty terminal transfer still completes the frame
+         if (r.inTop = -1) and (r.inMaster.tLast = '1') then
+            if v.curMaster.tValid = '0' then
+               v.curMaster.tValid := '1';
+               v.curMaster.tLast  := '1';
+            else
+               v.nxtMaster.tValid := '1';
+               v.nxtMaster.tLast  := '1';
+            end if;
+            v.byteCount := 0;
+         end if;
       end if;
 
       -- Reset
       if (RST_ASYNC_G = false and axiRst = '1') then
-         v                 := REG_INIT_C;
-         v.curMaster.tKeep := (others => '0');
-         v.nxtMaster.tKeep := (others => '0');
+         v := REG_INIT_C;
       end if;
 
       rin <= v;
