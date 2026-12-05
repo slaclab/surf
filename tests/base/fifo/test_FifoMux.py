@@ -9,19 +9,21 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Keep explicit split-to-narrow and pack-to-wide cases so both sides
+# - Sweep: Include a synchronous FIFO with asynchronous reset alongside
+#   asynchronous split-to-narrow and pack-to-wide cases so both sides
 #   of the FifoMux width-conversion logic are covered without turning the
 #   wrapper test into a broad FIFO matrix.
 # - Stimulus: Write wider words that must be unpacked into several narrower
 #   output beats, write narrower words that must be packed into one wider
 #   output beat, then reset the write packer while it still holds partial
-#   state.
+#   state, and reset the synchronous read slicer after the first byte.
 # - Checks: The output beat order and byte ordering must match the
-#   little-endian split model, and reset must discard any partially assembled
-#   write-side state instead of leaking stale bytes.
+#   selected endian model, and reset must discard any partially assembled
+#   write-side state and restart partially consumed reads at the first slice.
 # - Timing: The test checks exactly when each narrow beat becomes valid
 #   relative to the source write and confirms that a reset prevents any
-#   deferred partial beat from appearing later.
+#   deferred partial beat from appearing later. The synchronous FIFO case
+#   uses matching 10 ns read and write clocks.
 
 import os
 
@@ -214,7 +216,54 @@ async def write_packer_reset_test(dut):
     assert observed == expected
 
 
+@cocotb.test(
+    skip=(
+        not env_flag("GEN_SYNC_FIFO_G", default=False)
+        or int(os.environ.get("RD_DATA_WIDTH_G", "1"))
+        >= int(os.environ.get("WR_DATA_WIDTH_G", "1"))
+    ),
+)
+async def read_slicer_reset_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    expected_args = dict(
+        wr_width=tb.wr_width,
+        rd_width=tb.rd_width,
+        little_endian=env_flag("LITTLE_ENDIAN_G", default=False),
+    )
+
+    # Leave the read slicer partway through a word before resetting the FIFO.
+    await tb.write_word(0x1234)
+    assert await tb.read_word() == _expected_reads([0x1234], **expected_args)[0]
+    await tb.reset()
+    await tb.assert_no_valid(4)
+
+    # The new word must start at its first slice, regardless of the old index.
+    await tb.write_word(0xABCD)
+    for expected in _expected_reads([0xABCD], **expected_args):
+        assert await tb.read_word() == expected
+    await tb.assert_no_valid(4)
+
+
 PARAMETER_SWEEP = [
+    parameter_case(
+        "sync_split_async_reset",
+        RST_ASYNC_G="true",
+        RST_POLARITY_G="'1'",
+        CASCADE_SIZE_G="1",
+        LAST_STAGE_ASYNC_G="true",
+        GEN_SYNC_FIFO_G="true",
+        SYNTH_MODE_G="inferred",
+        MEMORY_TYPE_G="block",
+        FWFT_EN_G="true",
+        WR_DATA_WIDTH_G="16",
+        RD_DATA_WIDTH_G="8",
+        LITTLE_ENDIAN_G="false",
+        ADDR_WIDTH_G="4",
+        WR_CLK_PERIOD_NS="10",
+        RD_CLK_PERIOD_NS="10",
+    ),
     parameter_case(
         "split_to_narrow_little_endian",
         RST_ASYNC_G="true",

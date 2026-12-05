@@ -10,10 +10,13 @@
 
 # Test methodology:
 # - Sweep: Use a standalone `AxiStreamBytePacker` wrapper with several
-#   compressed-keep input/output byte-width pairs.
+#   compressed-keep input/output byte-width pairs, plus one `RST_ASYNC_G`
+#   case.
 # - Stimulus: Drive one input beat per clock because this RTL intentionally has
-#   no ready handshake, using partial keeps, exact-width terminal beats, and
-#   reset while a partial packed word is buffered.
+#   no ready handshake, using partial keeps, exact-width terminal beats,
+#   empty terminal beats (with and without buffered bytes, and right after a
+#   terminal beat that spills into the next word), and reset while a partial
+#   packed word is buffered.
 # - Checks: The output valid pulses must contain compacted payload bytes in
 #   arrival order, matching per-byte `TUSER`, compressed `TKEEP`, and `TLAST`
 #   only on frame-terminating words.
@@ -24,7 +27,7 @@ import os
 
 import cocotb
 import pytest
-from cocotb.triggers import with_timeout
+from cocotb.triggers import RisingEdge, with_timeout
 
 from tests.common.regression_utils import run_surf_vhdl_test
 from tests.protocols.packetizer.packetizer_test_utils import (
@@ -227,6 +230,111 @@ async def zero_keep_beat_is_ignored_test(dut):
 
 
 @cocotb.test()
+async def empty_last_preserves_frame_boundary_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # An empty terminal beat must flush the buffered bytes before the next
+    # frame, without contributing its data or user bits.
+    first = bytes(range(0x10, 0x10 + tb.slave_bytes))
+    second = bytes(range(0x40, 0x40 + tb.slave_bytes))
+    rx_task = cocotb.start_soon(recv_valid_pulses(tb.sink, 2, clk=dut.axisClk))
+    await send_unpaced_beats(
+        tb.source,
+        [
+            byte_packer_source_beat(first, user_values=[0x20] * len(first)),
+            AxisBeat(
+                data=(1 << (8 * tb.slave_bytes)) - 1,
+                keep=0,
+                last=1,
+                user=(1 << (8 * tb.slave_bytes)) - 1,
+            ),
+        ],
+        clk=dut.axisClk,
+    )
+    await send_unpaced_beats(
+        tb.source,
+        [byte_packer_source_beat(second, last=1, user_values=[0x50] * len(second))],
+        clk=dut.axisClk,
+    )
+    rx_beats = await with_timeout(rx_task, 2, "us")
+
+    assert_packed_beat(rx_beats[0], payload=first, user_values=[0x20] * len(first), last=1)
+    assert_packed_beat(rx_beats[1], payload=second, user_values=[0x50] * len(second), last=1)
+    await assert_no_output(tb.sink, clk=dut.axisClk, cycles=4)
+
+
+@cocotb.test()
+async def empty_last_without_buffered_bytes_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # A full output word leaves nothing buffered, so the empty terminal beat
+    # must come out as its own zero-keep TLAST word, with or without an idle gap.
+    payload = bytes(range(0x10, 0x10 + tb.master_bytes))
+    for idle_cycles in (0, 4):
+        input_beats = byte_packer_source_beats_from_payload(
+            payload,
+            max_beat_bytes=tb.slave_bytes,
+            user_base=0x20,
+        )
+        input_beats[-1].last = 0
+        empty_last = AxisBeat(data=0, keep=0, last=1)
+
+        rx_task = cocotb.start_soon(recv_valid_pulses(tb.sink, 2, clk=dut.axisClk))
+        await send_unpaced_beats(tb.source, input_beats, clk=dut.axisClk)
+        for _ in range(idle_cycles):
+            await RisingEdge(dut.axisClk)
+        await send_unpaced_beats(tb.source, [empty_last], clk=dut.axisClk)
+        rx_beats = await with_timeout(rx_task, 2, "us")
+
+        assert_packed_beat(
+            rx_beats[0],
+            payload=payload,
+            user_values=list(range(0x20, 0x20 + len(payload))),
+        )
+        assert_packed_beat(rx_beats[1], payload=b"", user_values=[], last=1)
+        await assert_no_output(tb.sink, clk=dut.axisClk, cycles=4)
+
+
+@cocotb.test()
+async def empty_last_after_spilled_last_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # A terminal beat that overflows the current output word leaves both
+    # curMaster and nxtMaster pending. An empty terminal beat on the very next
+    # cycle must queue behind them, followed by an immediate new frame.
+    payload = bytes(range(0x10, 0x10 + tb.master_bytes - 1 + tb.slave_bytes))
+    input_beats = byte_packer_source_beats_from_payload(
+        payload,
+        max_beat_bytes=tb.slave_bytes,
+        user_base=0x20,
+        first_size=(tb.master_bytes - 1) % tb.slave_bytes or None,
+    )
+    input_beats.append(AxisBeat(data=0, keep=0, last=1))
+    input_beats.append(byte_packer_source_beat(b"\xa5", last=1, user_values=[0x50]))
+
+    words = [payload[i : i + tb.master_bytes] for i in range(0, len(payload), tb.master_bytes)]
+    rx_task = cocotb.start_soon(recv_valid_pulses(tb.sink, len(words) + 2, clk=dut.axisClk))
+    await send_unpaced_beats(tb.source, input_beats, clk=dut.axisClk)
+    rx_beats = await with_timeout(rx_task, 2, "us")
+
+    offset = 0
+    for index, word in enumerate(words):
+        assert_packed_beat(
+            rx_beats[index],
+            payload=word,
+            user_values=list(range(0x20 + offset, 0x20 + offset + len(word))),
+            last=int(index == len(words) - 1),
+        )
+        offset += len(word)
+    assert_packed_beat(rx_beats[-2], payload=b"", user_values=[], last=1)
+    assert_packed_beat(rx_beats[-1], payload=b"\xa5", user_values=[0x50], last=1)
+    await assert_no_output(tb.sink, clk=dut.axisClk, cycles=4)
+
+
+@cocotb.test()
 async def output_ready_is_ignored_test(dut):
     tb = TB(dut)
     await tb.reset()
@@ -263,6 +371,7 @@ async def output_ready_is_ignored_test(dut):
         pytest.param({"SLAVE_BYTES_G": 4, "MASTER_BYTES_G": 8}, id="comp_keep_4_to_8"),
         pytest.param({"SLAVE_BYTES_G": 5, "MASTER_BYTES_G": 7}, id="comp_keep_5_to_7"),
         pytest.param({"SLAVE_BYTES_G": 7, "MASTER_BYTES_G": 8}, id="comp_keep_7_to_8"),
+        pytest.param({"SLAVE_BYTES_G": 4, "MASTER_BYTES_G": 8, "RST_ASYNC_G": True}, id="comp_keep_4_to_8_async_rst"),
     ],
 )
 def test_AxiStreamBytePacker(parameters):
