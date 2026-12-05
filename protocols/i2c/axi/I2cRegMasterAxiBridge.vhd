@@ -156,7 +156,12 @@ begin
             if writeOp then
                address := axiWriteMaster.awaddr;
             end if;
-            devInt   := conv_integer(address(I2C_DEV_AXI_ADDR_RANGE_C));
+            devInt := conv_integer(address(I2C_DEV_AXI_ADDR_RANGE_C));
+            if DEVICE_MAP_LENGTH_C = 1 then
+               -- Above the register span, address bits belong to the parent
+               -- crossbar base; a single device needs no selection bits.
+               devInt := DEVICE_MAP_G'low;
+            end if;
             accessOk := devInt >= DEVICE_MAP_G'low and devInt <= DEVICE_MAP_G'high;
             axiResp  := AXI_RESP_DECERR_C;
             if accessOk then

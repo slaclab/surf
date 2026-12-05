@@ -21,6 +21,10 @@ use surf.I2cPkg.all;
 use surf.Pac1954Pkg.all;
 
 entity I2cRegTableTb is
+   generic (
+      DEVICE_COUNT_G     : positive range 1 to 4 := 4;
+      SINGLE_ADDR_SIZE_G : positive              := 8;
+      SINGLE_TABLE_G     : boolean               := false);
    port (
       S_AXI_ACLK    : in  std_logic;
       S_AXI_ARESETN : in  std_logic;
@@ -59,16 +63,37 @@ architecture rtl of I2cRegTableTb is
       return ret;
    end function;
 
-   constant DEVICE_MAP_C : I2cAxiLiteDevArray(0 to 3) := (
+   constant FULL_DEVICE_MAP_C : I2cAxiLiteDevArray(0 to 3) := (
       0 => MakeI2cAxiLiteDevType("1101111", 8, 8, '0', '1'),
       1 => MakeI2cAxiLiteDevType("1101010", 8, 8, '0', '1'),
       2 => MakeI2cAxiLiteDevType("0010000", 32, 8, '1', '1'),
       3 => MakeI2cAxiLiteDevType("0010001", 32, 8, '1', '1'));
 
-   constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range) := (false, false, true, true);
-   constant REG_TABLE_C : I2cAxiLiteRegTableArray(DEVICE_MAP_C'range) := (
+   function deviceMap return I2cAxiLiteDevArray is
+      variable ret : I2cAxiLiteDevArray(0 to DEVICE_COUNT_G-1) := FULL_DEVICE_MAP_C(0 to DEVICE_COUNT_G-1);
+   begin
+      if DEVICE_COUNT_G = 1 then
+         ret(0) := MakeI2cAxiLiteDevType("0010000", ite(SINGLE_TABLE_G, 32, 8), SINGLE_ADDR_SIZE_G, '1', '1');
+      end if;
+      return ret;
+   end function;
+
+   function tableEnable return BooleanArray is
+      constant FULL_ENABLE_C : BooleanArray(0 to 3) := (false, false, true, true);
+      variable ret           : BooleanArray(0 to DEVICE_COUNT_G-1) := FULL_ENABLE_C(0 to DEVICE_COUNT_G-1);
+   begin
+      if DEVICE_COUNT_G = 1 then
+         ret(0) := SINGLE_TABLE_G;
+      end if;
+      return ret;
+   end function;
+
+   constant DEVICE_MAP_C   : I2cAxiLiteDevArray(0 to DEVICE_COUNT_G-1) := deviceMap;
+   constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range)        := tableEnable;
+   constant FULL_TABLE_C : I2cAxiLiteRegTableArray(0 to 3) := (
       3      => testTable,
       others => PAC1954_REG_TABLE_C);
+   constant REG_TABLE_C : I2cAxiLiteRegTableArray(DEVICE_MAP_C'range) := FULL_TABLE_C(DEVICE_MAP_C'range);
 
    signal clk  : sl;
    signal rst  : sl;

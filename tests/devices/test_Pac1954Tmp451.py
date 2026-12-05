@@ -11,8 +11,9 @@
 # - Sweep: PAC polarity/range modes, SLOW status bits and TMP temperature ranges.
 # - Stimulus: Actual Rogue transactions against independent register memory,
 #   including changing read-only SLOW bits and rejected writable-bit updates.
-# - Checks: Snapshot conversions, byte pairing, aliases, masked write verification,
-#   bulk-operation exclusions, disabled channels and error propagation.
+# - Checks: Snapshot conversions and P = V * I for consistent synthetic samples,
+#   byte pairing, aliases, masked write verification, bulk-operation exclusions,
+#   disabled channels and error propagation.
 # - Timing: REFRESH settling is at least 1 ms; each TMP byte pair is consecutive.
 #   This is not a sensor conversion/thermal model.
 import math
@@ -86,10 +87,10 @@ def monitor_root():
 
 @pytest.mark.parametrize('ranges,raw_v,raw_s,raw_p,voltage,current,power', [
     (0x0000, 0x8000, 0x8000, 0x40000000, 16, 5, 80),
-    (0x4000, 0x8000, 0xC000, 0xC0000000, 16, -5, -160),
-    (0x8000, 0x8000, 0xC000, 0xC0000000, 16, -2.5, -80),
-    (0x0040, 0xC000, 0x8000, 0xC0000000, -16, 5, -160),
-    (0x0080, 0xC000, 0x8000, 0xC0000000, -8, 5, -80),
+    (0x4000, 0x8000, 0xC000, 0xE0000000, 16, -5, -80),
+    (0x8000, 0x8000, 0xC000, 0xE0000000, 16, -2.5, -40),
+    (0x0040, 0xC000, 0x8000, 0xE0000000, -16, 5, -80),
+    (0x0080, 0xC000, 0x8000, 0xE0000000, -8, 5, -40),
 ])
 def test_pac_snapshot(monitor_root, ranges, raw_v, raw_s, raw_p, voltage, current, power):
     sensor, memory = monitor_root(Pac1954, shuntResistors=[0.01, None, None, None])
@@ -98,6 +99,8 @@ def test_pac_snapshot(monitor_root, ranges, raw_v, raw_s, raw_p, voltage, curren
     assert result['BusVoltage[0]'] == pytest.approx(voltage)
     assert result['Current[0]'] == pytest.approx(current)
     assert result['Power[0]'] == pytest.approx(power)
+    # These synthetic samples represent the same voltage/current operating point.
+    assert result['Power[0]'] == pytest.approx(result['BusVoltage[0]'] * result['Current[0]'])
     assert math.isnan(result['Current[1]'])
     assert [(w, r) for w, r, _ in memory.accesses[:4]] == [
         (False, 0x1C), (True, 0x1F), (False, 0x23), (False, 0x24)]
@@ -105,7 +108,7 @@ def test_pac_snapshot(monitor_root, ranges, raw_v, raw_s, raw_p, voltage, curren
     assert not any(r in (0x02, 0x03, 0x04, 0x05, 0x06, 0x26) for _, r, _ in memory.accesses)
     memory.accesses.clear()
     assert sensor.BusVoltage[0].get() == pytest.approx(voltage)
-    sensor.readAndCheckBlocks()
+    sensor.readAndWaitBlocks()
     sensor.writeAndVerifyBlocks(force=True)
     assert memory.accesses == []
 
@@ -183,7 +186,7 @@ def test_tmp_paired_reads_and_aliases(monitor_root, configuration, local, remote
     sensor.OneShot()
     assert [(w, r) for w, r, _ in memory.accesses] == [(True, 0x0F)]
     memory.accesses.clear()
-    sensor.readAndCheckBlocks()
+    sensor.readAndWaitBlocks()
     sensor.writeAndVerifyBlocks(force=True)
     assert memory.accesses == []
     memory.fail = 0x15

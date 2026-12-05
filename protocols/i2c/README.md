@@ -34,6 +34,9 @@ Each device occupies 256 AXI words when all register addresses are 8 bits:
 register `r` is at `device_base + 4*r`. Mixed wider-address fixed-width devices
 increase the device stride according to the largest address size. Data is right
 justified in AXI; unused read lanes are zero, including after a longer read.
+Use zero-based device maps. A single-device map ignores address bits above its
+register span, allowing any suitably aligned crossbar base. Multi-device maps
+return DECERR without I2C activity when the decoded index is outside the map.
 Wire byte order follows the device map. Table writes require every low-byte
 WSTRB lane corresponding to their payload; upper lanes are ignored. Missing
 required strobes return SLVERR; no physical read-modify-write occurs.

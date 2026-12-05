@@ -13,16 +13,22 @@
 # - Check 1/2/3/4-byte reads/writes, commands, device selection and legacy access.
 # - Exercise rejected registers/strobes, simultaneous AXI directions, response
 #   backpressure, absent devices, stuck SCL timeout and reset/recovery.
+# - Sweep single-device 8/16-bit legacy and 8-bit table maps at nonzero bases;
+#   a three-device map checks invalid-index DECERR with no wire activity.
 # - No analog model, PAC conversion engine, FPGA I/O primitives or hardware timing.
 import itertools
 from pathlib import Path
 
 import cocotb
+import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import Timer, with_timeout
 from cocotbext.axi import AxiLiteBus, AxiLiteMaster, AxiResp
 
-from tests.common.regression_utils import run_surf_vhdl_test, sample_after_tpd
+from tests.common.regression_utils import (
+    cocotb_filtered_env, cocotb_test_filter, env_int,
+    run_surf_vhdl_test, sample_after_tpd,
+)
 
 
 class WirePeer:
@@ -39,7 +45,7 @@ class WirePeer:
         self.task = cocotb.start_soon(self.run())  # lifetime pin peer
 
     async def run(self):
-        """Lifetime agent: model the I2C peer until wire_contract cancels self.task."""
+        """Lifetime agent: model the I2C peer until the owning test cancels self.task."""
         drive = 1
         while True:
             # SCL/SDA come from registered engine outputs with the default TPD_G.
@@ -228,7 +234,83 @@ async def wire_contract(dut):
         clock.cancel()
 
 
+@cocotb.test(timeout_time=100, timeout_unit='ms')
+async def address_contract(dut):
+    dut.s_axi_aresetn.value = 0
+    dut.peerscl.value = dut.peersda.value = 1
+    clock = cocotb.start_soon(Clock(dut.s_axi_aclk, 100, unit='ns').start())
+    bus = AxiLiteMaster(AxiLiteBus.from_prefix(dut, 's_axi'), dut.s_axi_aclk,
+                        dut.s_axi_aresetn, reset_active_level=False)
+    await Timer(2, unit='us')
+    peer = WirePeer(dut)
+    dut.s_axi_aresetn.value = 1
+    await Timer(2, unit='us')
+    try:
+        # Exercise both response channels under backpressure at every base.
+        bus.read_if.r_channel.set_pause_generator(itertools.cycle([1, 1, 1, 0]))
+        bus.write_if.b_channel.set_pause_generator(itertools.cycle([1, 1, 0]))
+        count = env_int('DEVICE_COUNT_G', default=1)
+        address_bits = env_int('SINGLE_ADDR_SIZE_G', default=8)
+        if count == 1:
+            # The crossbar forwards the full address, including base bits above
+            # the register span. None of those bits selects another device.
+            register = 0x20 if address_bits == 8 else 0x1234
+            pointer = list(register.to_bytes(address_bits // 8, 'big'))
+            for base in (0, 1 << (address_bits+2), 0xA0000000 | (1 << (address_bits+2))):
+                before = len(peer.transactions)
+                await write(bus, base+4*register, 0xAB)
+                assert peer.transactions[before:][0]['write'] == [0x20, *pointer, 0xAB]
+                assert len(peer.transactions) == before+1
+                before = len(peer.transactions)
+                assert await read(bus, base+4*register) == 0x12
+                tx = peer.transactions[before:]
+                assert len(tx) == 2
+                assert tx[0]['write'] == [0x20, *pointer]
+                assert tx[1]['write'] == [0x21]
+                assert tx[1]['read'] == [0x12]
+                assert tx[1]['acks'] == [1]
+            recovery_address = (1 << (address_bits+2)) + 4*register
+            recovery_value = 0x12
+        else:
+            # Three entries leave decoded index 3 invalid. It must neither
+            # wrap onto another device nor issue any physical I2C transfer.
+            before = len(peer.transactions)
+            assert await read(bus, 0xC00, AxiResp.DECERR) == 0
+            await write(bus, 0xC00, 0xAB, AxiResp.DECERR)
+            await Timer(20, unit='us')
+            assert len(peer.transactions) == before
+            assert int(dut.scl.value) == int(dut.sda.value) == 1
+            recovery_address = 0x800+4*0x07
+            recovery_value = 0x1234
+
+        # The next valid access succeeds both after rejection and after reset.
+        assert await read(bus, recovery_address) == recovery_value
+        dut.s_axi_aresetn.value = 0
+        await Timer(2, unit='us')
+        dut.s_axi_aresetn.value = 1
+        await Timer(20, unit='us')
+        assert await read(bus, recovery_address) == recovery_value
+    finally:
+        peer.task.cancel()
+        clock.cancel()
+
+
 def test_i2c_register_table():
     run_surf_vhdl_test(
         test_file=__file__, toplevel='surf.i2cregtabletb',
+        extra_env=cocotb_filtered_env({}, cocotb_test_filter('wire_contract')),
+        extra_vhdl_sources={'surf': [str(Path(__file__).parent/'tb/I2cRegTableTb.vhd')]})
+
+
+@pytest.mark.parametrize('count,address_bits,table', [
+    pytest.param(1, 8, False, id='single-legacy-8'),
+    pytest.param(1, 16, False, id='single-legacy-16'),
+    pytest.param(1, 8, True, id='single-table-8'),
+    pytest.param(3, 8, False, id='three-device'),
+])
+def test_i2c_device_addressing(count, address_bits, table):
+    parameters = dict(DEVICE_COUNT_G=count, SINGLE_ADDR_SIZE_G=address_bits, SINGLE_TABLE_G=table)
+    run_surf_vhdl_test(
+        test_file=__file__, toplevel='surf.i2cregtabletb', parameters=parameters,
+        extra_env=cocotb_filtered_env(parameters, cocotb_test_filter('address_contract')),
         extra_vhdl_sources={'surf': [str(Path(__file__).parent/'tb/I2cRegTableTb.vhd')]})

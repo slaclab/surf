@@ -17,6 +17,13 @@ read/write requests, response backpressure, address/data NACK, held-low SCL
 timeout, reset during a transfer and recovery. A synthetic register at `0x70`
 on device three covers four-byte writes; it is not in the production PAC table.
 
+Additional parameter cases cover single-device maps with 8/16-bit legacy
+pointers and 8-bit table-enabled pointers. Reads and writes at zero and nonzero
+bases check wire addressing, response backpressure and reset recovery. A
+three-device map checks that index 3 returns DECERR without wire activity and
+that subsequent valid accesses recover. Each parameter case explicitly selects
+its applicable cocotb scenario.
+
 This does not model analog behavior, sensor conversion, Xilinx I/O buffers,
 arbitration between physical masters or hardware timing. Driver checks in
 [`test_Pac1954Tmp451.py`](../../devices/test_Pac1954Tmp451.py) require actual

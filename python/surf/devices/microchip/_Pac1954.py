@@ -292,6 +292,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteCommand(
             name         = 'RefreshCommand',
+            description  = 'REFRESH send-byte (0x00): applies configuration, latches results and resets accumulators/count. Allow 1 ms before the next access.',
             offset       = (0x00 << 2),
             bitSize      = 8,
             hidden       = True,
@@ -300,6 +301,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteCommand(
             name         = 'RefreshVCommand',
+            description  = 'REFRESH_V send-byte (0x1F): latches results without resetting accumulators/count. Allow 1 ms before reading.',
             offset       = (0x1F << 2),
             bitSize      = 8,
             hidden       = True,

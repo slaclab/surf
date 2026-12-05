@@ -131,6 +131,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'Configuration',
+            description  = 'Configuration readback (0x03) and write alias (0x09): ALERT mask, shutdown, THERM2 mode and extended temperature range.',
             mode         = 'RW',
             dependencies = [self.ConfigurationRead],
             linkedGet    = self._reader(self.ConfigurationRead),
@@ -164,6 +165,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'ConversionRate',
+            description  = 'Continuous conversion-rate code, read at 0x04 and written through the 0x0A alias.',
             mode         = 'RW',
             dependencies = [self.ConversionRateRead],
             linkedGet    = self._reader(self.ConversionRateRead),
@@ -197,6 +199,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalHighLimit',
+            description  = 'Local high-temperature threshold integer code, read at 0x05 and written at 0x0B; encoding follows the configured range.',
             mode         = 'RW',
             dependencies = [self.LocalHighLimitRead],
             linkedGet    = self._reader(self.LocalHighLimitRead),
@@ -230,6 +233,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalLowLimit',
+            description  = 'Local low-temperature threshold integer code, read at 0x06 and written at 0x0C; encoding follows the configured range.',
             mode         = 'RW',
             dependencies = [self.LocalLowLimitRead],
             linkedGet    = self._reader(self.LocalLowLimitRead),
@@ -263,6 +267,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteHighLimitHighByte',
+            description  = 'Remote high-temperature threshold integer code, read at 0x07 and written at 0x0D; fraction is in RemoteHighLimitLowByte.',
             mode         = 'RW',
             dependencies = [self.RemoteHighLimitHighByteRead],
             linkedGet    = self._reader(self.RemoteHighLimitHighByteRead),
@@ -296,6 +301,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteLowLimitHighByte',
+            description  = 'Remote low-temperature threshold integer code, read at 0x08 and written at 0x0E; fraction is in RemoteLowLimitLowByte.',
             mode         = 'RW',
             dependencies = [self.RemoteLowLimitHighByteRead],
             linkedGet    = self._reader(self.RemoteLowLimitHighByteRead),
@@ -426,6 +432,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.RemoteCommand(
             name         = 'OneShot',
+            description  = 'Writing any value to 0x0F starts one temperature conversion while the device is in shutdown.',
             offset       = (0x0F << 2),
             bitSize      = 8,
             function     = pr.RemoteCommand.touchOne,
@@ -435,6 +442,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'Busy',
+            description  = 'Cached Status bit 7: a temperature conversion is in progress; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x80),
@@ -442,6 +450,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalHigh',
+            description  = 'Cached Status bit 6: local temperature exceeds its high alert limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x40),
@@ -449,6 +458,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalLow',
+            description  = 'Cached Status bit 5: local temperature is below its low alert limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x20),
@@ -456,6 +466,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteHigh',
+            description  = 'Cached Status bit 4: remote temperature exceeds its high alert limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x10),
@@ -463,6 +474,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteLow',
+            description  = 'Cached Status bit 3: remote temperature is below its low alert limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x08),
@@ -470,6 +482,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteOpen',
+            description  = 'Cached Status bit 2: the remote diode connection is open; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x04),
@@ -477,6 +490,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteTherm',
+            description  = 'Cached Status bit 1: remote temperature exceeds its THERM limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x02),
@@ -484,6 +498,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalTherm',
+            description  = 'Cached Status bit 0: local temperature exceeds its THERM limit; read Status to update.',
             mode         = 'RO',
             dependencies = [self.Status],
             linkedGet    = lambda: bool(self.Status.get(read=False) & 0x01),
@@ -493,6 +508,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalTemperature',
+            description  = 'Local die temperature. A read fetches ConfigurationRead, LocalHighByte, then LocalLowByte for a paired 0.0625 degC result.',
             mode         = 'RO',
             units        = 'degC',
             disp         = '{:0.4f}',
@@ -502,6 +518,7 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'RemoteTemperature',
+            description  = 'Remote diode temperature. A read fetches ConfigurationRead, RemoteHighByte, then RemoteLowByte for a paired 0.0625 degC result.',
             mode         = 'RO',
             units        = 'degC',
             disp         = '{:0.4f}',
