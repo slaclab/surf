@@ -9,3 +9,4 @@
 #-----------------------------------------------------------------------------
 source $::env(RUCKUS_PROC_TCL)
 loadSource -lib surf -dir "$::DIR_PATH/rtl"
+loadSource -lib surf -sim_only -dir "$::DIR_PATH/sim" -fileType "VHDL 2008"
