@@ -3,7 +3,8 @@
 -------------------------------------------------------------------------------
 -- Description: Implements an I2C slave attached to a generic RAM interface.
 -- Protocol is simple: Address of configurable size, followed by data of
--- configurable size.
+-- configurable size. Optional events expose completed register addresses and
+-- the start of each addressed transfer, including pointer-only commands.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -34,7 +35,8 @@ entity I2cRegSlave is
       ADDR_SIZE_G          : natural                 := 2;   -- in bytes
       DATA_SIZE_G          : positive                := 1;   -- in bytes
       ADDR_AUTO_INC_G      : boolean                 := true;
-      ENDIANNESS_G         : integer range 0 to 1    := 0);  -- 0=LE, 1=BE
+      ENDIANNESS_G         : integer range 0 to 1    := 0;   -- 0=LE, 1=BE
+      BYTE_INDEX_MAX_G     : positive                := 7);  -- Payload index wraps after this value
    port (
       sRst   : in  sl := '0';
       aRst   : in  sl := '0';
@@ -47,7 +49,14 @@ entity I2cRegSlave is
       rdData : in  slv((8*DATA_SIZE_G)-1 downto 0);
       -- I2C Signals
       i2ci   : in  i2c_in_type;
-      i2co   : out i2c_out_type);
+      i2co   : out i2c_out_type;
+      -- Optional transaction control/status; appended for existing port maps.
+      enable    : in  sl := '1';  -- Address acknowledgment enable
+      addrValid : out sl := '0';  -- One cycle with the completed register pointer
+      txnStart  : out sl := '0';  -- One cycle on selection for either direction
+
+      -- Payload index across word boundaries; sample with wrEn/rdEn.
+      byteIndex : out natural range 0 to BYTE_INDEX_MAX_G := 0);
 end entity I2cRegSlave;
 
 architecture rtl of I2cRegSlave is
@@ -59,6 +68,10 @@ architecture rtl of I2cRegSlave is
       byteCnt : unsigned(bitSize(maximum(ADDR_SIZE_G, DATA_SIZE_G))-1 downto 0);
 
       addr       : unsigned((8*ADDR_SIZE_G)-1 downto 0);
+      byteIndex  : natural range 0 to BYTE_INDEX_MAX_G;
+      dataByte   : sl;
+      addrValid  : sl;
+      txnStart   : sl;
       wrEn       : sl;
       wrData     : slv((8*DATA_SIZE_G)-1 downto 0);
       rdEn       : sl;
@@ -69,6 +82,10 @@ architecture rtl of I2cRegSlave is
       state      => IDLE_S,
       byteCnt    => (others => '0'),
       addr       => (others => '0'),
+      byteIndex  => 0,
+      dataByte   => '0',
+      addrValid  => '0',
+      txnStart   => '0',
       wrEn       => '0',
       wrData     => (others => '0'),
       rdEn       => '0',
@@ -112,7 +129,7 @@ begin
          i2ci        => i2ci,
          i2co        => i2co);
 
-   comb : process (i2cSlaveOut, r, rdData, sRst) is
+   comb : process (i2cSlaveOut, r, rdData, sRst, enable) is
       variable v            : RegType;
       variable byteCntVar   : integer;
       variable addrIndexVar : integer;
@@ -124,16 +141,25 @@ begin
       addrIndexVar := getIndex(r.byteCnt, ADDR_SIZE_G);
       dataIndexVar := getIndex(r.byteCnt, DATA_SIZE_G);
 
-      -- Enable the i2cSlave after reset
-      v.i2cSlaveIn.enable := '1';
+      -- Enable/disable acknowledgment of subsequent device addresses.
+      v.i2cSlaveIn.enable := enable;
 
       -- Read and Write enables are pulsed, default to 0
-      v.wrEn := '0';
-      v.rdEn := '0';
+      v.dataByte  := '0';
+      v.addrValid := '0';
+      v.txnStart  := '0';
+      v.wrEn      := '0';
+      v.rdEn      := '0';
 
       -- Pulse rxAck or wait until rxValid drops?
       -- Can get away with pulsing.
       v.i2cSlaveIn.rxAck := '0';
+
+      -- Keep the completed byte's index aligned with the registered strobes.
+      -- This counts payload bytes across word boundaries, excluding the pointer.
+      if r.dataByte = '1' then
+         v.byteIndex := (r.byteIndex+1) mod (BYTE_INDEX_MAX_G+1);
+      end if;
 
       -- Auto increment the address after each read or write
       -- This enables bursts.
@@ -156,14 +182,18 @@ begin
             if (i2cSlaveOut.rxActive = '1') then
                -- Slave has been addressed for a write on the i2c bus
                -- This write will consist of the ram address
-               v.state := ADDR_S;
-               v.addr  := (others => '0');
+               v.txnStart  := '1';
+               v.byteIndex := 0;
+               v.state    := ADDR_S;
+               v.addr     := (others => '0');
                if (ADDR_SIZE_G = 0) then
                   v.state := WRITE_DATA_S;
                end if;
 
             elsif (i2cSlaveOut.txActive = '1') then
-               v.state := READ_DATA_S;
+               v.txnStart  := '1';
+               v.byteIndex := 0;
+               v.state    := READ_DATA_S;
             end if;
 
          when ADDR_S =>
@@ -172,8 +202,9 @@ begin
                v.addr(addrIndexVar+7 downto addrIndexVar) := unsigned(i2cSlaveOut.rxData);
                v.byteCnt                                  := r.byteCnt + 1;
                if (r.byteCnt = ADDR_SIZE_G-1) then
-                  v.byteCnt := (others => '0');
-                  v.state   := WRITE_DATA_S;
+                  v.addrValid := '1';
+                  v.byteCnt   := (others => '0');
+                  v.state     := WRITE_DATA_S;
                end if;
             end if;
 
@@ -186,6 +217,7 @@ begin
          when WRITE_DATA_S =>
             if (i2cSlaveOut.rxValid = '1') then
                -- Received another byte
+               v.dataByte := '1';
                v.wrData(dataIndexVar+7 downto dataIndexVar) := i2cSlaveOut.rxData;
                v.byteCnt                                    := r.byteCnt + 1;
 --          v.i2cSlaveIn.rxAck := '1';
@@ -204,6 +236,7 @@ begin
             v.i2cSlaveIn.txData := rdData(dataIndexVar+7 downto dataIndexVar);
             if (i2cSlaveOut.txAck = '1') then
                -- Byte was sent
+               v.dataByte := '1';
                v.byteCnt := r.byteCnt + 1;
                if (byteCntVar = DATA_SIZE_G - 1) then
                   -- Word was sent. Increment addr to get next word, reset byteCnt
@@ -248,10 +281,13 @@ begin
       i2cSlaveIn.rxAck <= i2cSlaveOut.rxValid;  -- Always ack
 
       -- Update Outputs
-      addr   <= slv(r.addr);
-      wrData <= r.wrData;
-      wrEn   <= r.wrEn;
-      rdEn   <= r.rdEn;
+      byteIndex <= r.byteIndex;
+      addrValid <= r.addrValid;
+      txnStart  <= r.txnStart;
+      addr      <= slv(r.addr);
+      wrData    <= r.wrData;
+      wrEn      <= r.wrEn;
+      rdEn      <= r.rdEn;
 
    end process comb;
 
