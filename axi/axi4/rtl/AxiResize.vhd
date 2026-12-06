@@ -8,6 +8,13 @@
 --             Unaligned transfers
 --             Read bursts ending partway through a master beat when upsizing
 --
+-- When the master data width is narrower than the slave data width, every
+-- width slice of a write beat is forwarded, including slices with WSTRB = 0,
+-- so the master W beat count always matches the resized AWLEN. Leading
+-- zero-strobe slices are not dropped: a write burst that starts on an upper
+-- slice of the slave data bus (unaligned start address) is shifted by the
+-- skipped slices on the master side.
+--
 -- When the master data width is wider than the slave data width, each read
 -- burst's slave beat count (ARLEN+1) must be a multiple of the master/slave
 -- data-width ratio. For example, 32-bit to 64-bit conversion requires an even
@@ -105,9 +112,7 @@ begin
          variable rdIdx     : integer;  -- index version of counter
          variable wrIdx     : integer;  -- index version of counter
          variable rdByteCnt : integer;  -- Number of valid bytes in incoming bus
-         variable wrByteCnt : integer;  -- Number of valid bytes in incoming bus
          variable rdBytes   : integer;  -- byte version of counter
-         variable wrBytes   : integer;  -- byte version of counter
          variable arlen     : slv(7 downto 0);
          variable awlen     : slv(7 downto 0);
       begin
@@ -260,12 +265,6 @@ begin
          -- Update the indexes
          wrIdx := conv_integer(r.wrCount);
 
-         -- Update the number of bytes
-         wrBytes := (wrIdx+1) * MST_BYTES_C;
-
-         -- Update the byte counter pointer
-         wrByteCnt := conv_integer(onesCount(sAxiWriteMaster.wstrb(SLV_BYTES_C-1 downto 0)));
-
          -- Initialize the ready signal
          v.wrSlave.wready := '0';
 
@@ -319,7 +318,7 @@ begin
 
                -- Determine if we move data
                if (ibWrM.wvalid = '1') then
-                  if (r.wrCount = (COUNT_C-1)) or ((wrBytes >= wrByteCnt) and (ibWrM.wlast = '1')) then
+                  if (r.wrCount = (COUNT_C-1)) then
                      v.wrCount        := (others => '0');
                      v.wrSlave.wready := '1';
                      v.wrMaster.wlast := ibWrM.wlast;
@@ -328,10 +327,10 @@ begin
                      v.wrSlave.wready := '0';
                      v.wrMaster.wlast := '0';
                   end if;
-               end if;
 
-               -- Drop transfers with no wstrb bits set, except on wlast
-               v.wrMaster.wvalid := ibWrM.wvalid and (uOr(v.wrMaster.wstrb(COUNT_C-1 downto 0)) or v.wrMaster.wlast);
+                  -- Emit every slice, including zero strobes, to match AWLEN
+                  v.wrMaster.wvalid := '1';
+               end if;
 
             end if;
          end if;
