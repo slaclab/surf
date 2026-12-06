@@ -9,9 +9,10 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Use a curated three-case matrix covering equal-width bypass,
-#   32-bit-to-64-bit upsize, and 64-bit-to-32-bit downsize. Downsize writes
-#   also cover partial, sparse, and zero strobes in single- and multi-beat bursts.
+# - Sweep: Use a curated four-case matrix covering equal-width bypass,
+#   32-bit-to-64-bit upsize, 64-bit-to-32-bit downsize, and 128-bit-to-32-bit
+#   (4:1) downsize. Downsize writes also cover partial, sparse, and zero
+#   strobes in single- and multi-beat bursts.
 # - Stimulus: Drive one aligned AXI write burst and one aligned AXI read burst
 #   through the slave port while a downstream AXI RAM model services the
 #   master side of the wrapper.
@@ -221,6 +222,7 @@ PARAMETER_SWEEP = [
     parameter_case("equal_width", SLAVE_DATA_BYTES_G="4", MASTER_DATA_BYTES_G="4"),
     parameter_case("upsize", SLAVE_DATA_BYTES_G="4", MASTER_DATA_BYTES_G="8"),
     parameter_case("downsize", SLAVE_DATA_BYTES_G="8", MASTER_DATA_BYTES_G="4"),
+    parameter_case("downsize_4to1", SLAVE_DATA_BYTES_G="16", MASTER_DATA_BYTES_G="4"),
 ]
 
 
