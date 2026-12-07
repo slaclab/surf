@@ -47,7 +47,7 @@ entity AxiLiteRamSyncStatusVector is
       -- Inbound Status bit Signals (wrClk domain)
       ---------------------------------------------
       wrClk           : in  sl;
-      wrRst           : in  sl                      := '0';
+      wrRst           : in  sl                      := not RST_POLARITY_G;
       statusIn        : in  slv(WIDTH_G-1 downto 0);   -- Data to be 'synced'
       ---------------------------------------------
       -- Outbound Status/control Signals (axilClk domain)
@@ -122,8 +122,11 @@ begin
          TPD_G          => TPD_G,
          RST_POLARITY_G => RST_POLARITY_G,
          RST_ASYNC_G    => RST_ASYNC_G,
-         OUT_POLARITY_G => '1',
-         CNT_RST_EDGE_G => true,
+         COMMON_CLK_G   => COMMON_CLK_G,
+         IN_POLARITY_G  => IN_POLARITY_G,
+         OUT_POLARITY_G => OUT_POLARITY_G,
+         SYNTH_CNT_G    => SYNTH_CNT_G,
+         CNT_RST_EDGE_G => CNT_RST_EDGE_G,
          CNT_WIDTH_G    => CNT_WIDTH_G,
          WIDTH_G        => WIDTH_G)
       port map (
@@ -137,7 +140,9 @@ begin
          cntOut       => statusCnt,
          -- Clocks and Reset Ports
          wrClk        => wrClk,
-         rdClk        => axilClk);
+         wrRst        => wrRst,
+         rdClk        => axilClk,
+         rdRst        => axilRst);
 
    process (axilRst, r, statusCnt) is
       variable v : RegType;

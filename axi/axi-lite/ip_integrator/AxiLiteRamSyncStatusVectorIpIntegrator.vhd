@@ -20,6 +20,9 @@ use surf.StdRtlPkg.all;
 use surf.AxiLitePkg.all;
 
 entity AxiLiteRamSyncStatusVectorIpIntegrator is
+   generic (
+      IN_POLARITY_G  : slv(3 downto 0) := "1111";  -- 0 for active LOW, 1 for active HIGH (for statusIn port)
+      CNT_RST_EDGE_G : boolean         := true);  -- true if counter reset should be edge detected, else level detected
    port (
       wrClk         : in  sl;
       wrRst         : in  sl;
@@ -105,9 +108,11 @@ begin
    ---------------------------------------------------------------------------
    U_DUT : entity surf.AxiLiteRamSyncStatusVector
       generic map (
-         COMMON_CLK_G => true,
-         CNT_WIDTH_G  => 8,
-         WIDTH_G      => 4)
+         COMMON_CLK_G   => true,
+         IN_POLARITY_G  => IN_POLARITY_G,
+         CNT_RST_EDGE_G => CNT_RST_EDGE_G,
+         CNT_WIDTH_G    => 8,
+         WIDTH_G        => 4)
       port map (
          wrClk           => wrClk,
          wrRst           => wrRst,
