@@ -29,6 +29,7 @@ TLV_SYSTEM_NAME = 5
 TLV_SYSTEM_DESC = 6
 TLV_SYSTEM_CAP  = 7
 TLV_MGMT_ADDR   = 8
+TLV_ORG         = 127  # organizationally specific (clause 8.6)
 
 CHASSIS_ID_MAC = 4      # chassis ID subtype: MAC address
 PORT_ID_LOCAL  = 7      # port ID subtype: locally assigned
@@ -39,16 +40,16 @@ HDR_BYTES = 14          # Ethernet header, filled in by the firmware
 BUF_BYTES = 512         # frame buffer
 
 
-def _macBytes(mac):
-    """MAC as 6 bytes from 'aa:bb:cc:dd:ee:ff', an int or bytes."""
-    if isinstance(mac, str):
-        b = bytes(int(x, 16) for x in mac.replace('-', ':').split(':'))
-    elif isinstance(mac, int):
-        b = mac.to_bytes(6, 'big')
+def _hexBytes(name, v, n):
+    """n bytes from 'aa:bb:..', an int or bytes (a MAC address or an OUI)."""
+    if isinstance(v, str):
+        b = bytes(int(x, 16) for x in v.replace('-', ':').split(':'))
+    elif isinstance(v, int):
+        b = v.to_bytes(n, 'big')
     else:
-        b = bytes(mac)
-    if len(b) != 6:
-        raise ValueError(f'bad MAC address {mac!r}')
+        b = bytes(v)
+    if len(b) != n:
+        raise ValueError(f'bad {name} {v!r}')
     return b
 
 
@@ -59,20 +60,30 @@ def lldpTlv(kind, value):
     return (kind << 9 | len(value)).to_bytes(2, 'big') + bytes(value)
 
 
-def _string(name, s, minLen=0):
+def _string(name, s, minLen=0, maxLen=255):
     b = s.encode() if isinstance(s, str) else bytes(s)
-    if not minLen <= len(b) <= 255:
-        raise ValueError(f'{name}: {len(b)} bytes, {minLen} to 255 allowed')
+    if not minLen <= len(b) <= maxLen:
+        raise ValueError(f'{name}: {len(b)} bytes, {minLen} to {maxLen} allowed')
     return b
 
 
-def lldpdu(chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDesc=None, mgmtIp=None):
+def lldpOrgTlv(oui, subtype, info):
+    """Organizationally specific TLV: OUI, subtype, information string
+    (at most 507 bytes)."""
+    if not 0 <= subtype <= 0xFF:
+        raise ValueError(f'org TLV subtype {subtype} out of range')
+    return lldpTlv(TLV_ORG, _hexBytes('OUI', oui, 3) + bytes([subtype]) + _string('org TLV info', info, maxLen=507))
+
+
+def lldpdu(chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDesc=None, mgmtIp=None,
+           orgTlvs=None):
     """LLDPDU: chassis ID (MAC), port ID (locally assigned), TTL (s), the
-    optional port description, system name, system description and IPv4
-    management address (interface number 0, no OID), end."""
+    optional port description, system name, system description, IPv4
+    management address (interface number 0, no OID) and organizationally
+    specific TLVs (orgTlvs: list of (oui, subtype, info)), end."""
     if not 0 <= ttl <= 0xFFFF:
         raise ValueError(f'TTL {ttl} out of range')
-    pdu  = lldpTlv(TLV_CHASSIS_ID, bytes([CHASSIS_ID_MAC]) + _macBytes(chassisMac))
+    pdu  = lldpTlv(TLV_CHASSIS_ID, bytes([CHASSIS_ID_MAC]) + _hexBytes('MAC address', chassisMac, 6))
     pdu += lldpTlv(TLV_PORT_ID, bytes([PORT_ID_LOCAL]) + _string('portId', portId, 1))
     pdu += lldpTlv(TLV_TTL, ttl.to_bytes(2, 'big'))
     if portDesc is not None:
@@ -87,6 +98,8 @@ def lldpdu(chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDe
         # interface numbering subtype, interface number, OID string length
         pdu += lldpTlv(TLV_MGMT_ADDR, bytes([1 + len(addr), ADDR_FAMILY_IPV4]) + addr +
                        bytes([IF_NUM_IFINDEX]) + bytes(4) + bytes([0]))
+    for oui, subtype, info in orgTlvs or []:
+        pdu += lldpOrgTlv(oui, subtype, info)
     pdu += lldpTlv(TLV_END, b'')
     return pdu
 
@@ -128,7 +141,7 @@ class LldpEngine(pr.Device):
             offset      = 0x000,
             bitSize     = 1,
             bitOffset   = 1,
-            function    = pr.BaseCommand.touchOne,
+            function    = pr.BaseCommand.toggle,  # strobe next to Enable: 1 then 0, so the shadow never re-sends
         ))
 
         self.add(pr.RemoteVariable(
@@ -179,11 +192,11 @@ class LldpEngine(pr.Device):
         self.Length.set(len(frame))
 
     def configure(self, chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDesc=None,
-                  mgmtIp=None, periodMs=30000, enable=True):
+                  mgmtIp=None, orgTlvs=None, periodMs=30000, enable=True):
         """Build the LLDPDU (lldpdu() arguments), load it and start sending
         every periodMs (TTL is usually 4 times the period)."""
         self.Enable.set(False)
         self.loadFrame(lldpFrame(chassisMac, portId, ttl=ttl, portDesc=portDesc, systemName=systemName,
-                                 systemDesc=systemDesc, mgmtIp=mgmtIp))
+                                 systemDesc=systemDesc, mgmtIp=mgmtIp, orgTlvs=orgTlvs))
         self.PeriodMs.set(periodMs)
         self.Enable.set(enable)

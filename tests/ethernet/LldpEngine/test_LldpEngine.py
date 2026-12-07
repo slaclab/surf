@@ -13,8 +13,9 @@
 #   64 bytes; the LLDPDU builder of the PyRogue device on its own (no
 #   simulator).
 # - Stimulus: registers only over AXI-Lite: the buffer loaded with frames of
-#   the PyRogue builder (every TLV it supports) and with random bytes of
-#   lengths around every beat boundary, 60 bytes and the 512-byte limit;
+#   the PyRogue builder (every TLV it supports, an organizationally
+#   specific one included) and with random bytes of lengths around every
+#   beat boundary, 60 bytes and the 512-byte limit;
 #   Enable with short periods, SendNow, disable, phyReady going down and up,
 #   a sink stalling at random.
 # - Checks: every frame decoded from IEEE 802.1AB (independent decoder, and
@@ -60,6 +61,8 @@ RTL_PATH = "ethernet/LldpEngine/rtl/LldpEngine.vhd"
 
 FPGA_MAC = "02:00:00:00:00:10"
 NEAREST_BRIDGE = bytes.fromhex("0180C200000E")
+ORG_OUI = "08:00:56"
+ORG_INFO = "LldpEngine: Vivado v2025.1, Built Thu Dec  3 12:00:00 PST 2026"
 TICK = 64                       # cycles per ms (CLK_HZ_G = 64 * 1000)
 
 CTRL, PERIOD, LENGTH, TX_COUNT, BUFFER = 0x000, 0x004, 0x008, 0x00C, 0x200
@@ -198,7 +201,8 @@ class Bench:
 
 def full_frame():
     return builder.lldpFrame(FPGA_MAC, "qsfp0", ttl=120, portDesc="100G port 0", systemName="lldp-test",
-                             systemDesc="SURF LldpEngine", mgmtIp="10.0.0.10")
+                             systemDesc="SURF LldpEngine", mgmtIp="10.0.0.10",
+                             orgTlvs=[(ORG_OUI, 1, ORG_INFO)])
 
 
 # --------------------------------------------------------------------------
@@ -378,6 +382,7 @@ def test_LldpEngine_builder():
               bytes([0x0A, 9]) + b"lldp-test" +                      # system name
               bytes([0x0C, 15]) + b"SURF LldpEngine" +             # system description
               bytes([0x10, 12, 5, 1]) + ip_bytes("10.0.0.10") + bytes([2, 0, 0, 0, 0, 0]) +  # management address
+              bytes([0xFE, 4 + len(ORG_INFO), 0x08, 0x00, 0x56, 1]) + ORG_INFO.encode() +  # organizationally specific
               bytes([0, 0]))                                         # end
     assert pdu == expect
     tlvs, end = decode_tlvs(pdu)
@@ -392,6 +397,16 @@ def test_LldpEngine_builder():
         builder.lldpdu(mac, "p", systemDesc="d" * 256)
     with pytest.raises(ValueError):
         builder.lldpFrame(mac, "p", portDesc="a" * 255, systemName="b" * 255)  # over 512 bytes
+    # organizationally specific TLV: 9-bit length (info string up to 507 bytes), OUI forms
+    org = builder.lldpOrgTlv(0x080056, 0xFF, b"i" * 507)
+    assert org[:6] == bytes([0xFF, 0xFF, 0x08, 0x00, 0x56, 0xFF]) and len(org) == 2 + 511
+    assert builder.lldpOrgTlv(bytes([8, 0, 0x56]), 0, "") == builder.lldpOrgTlv("08-00-56", 0, b"")
+    with pytest.raises(ValueError):
+        builder.lldpOrgTlv(ORG_OUI, 1, b"i" * 508)
+    with pytest.raises(ValueError):
+        builder.lldpOrgTlv(ORG_OUI, 256, b"")
+    with pytest.raises(ValueError):
+        builder.lldpOrgTlv("08:00", 1, b"")
     assert builder.frameWords(b"\x01\x02\x03\x04\x05") == [0x04030201, 0x05]
     # cross-check with scapy's decoder when available
     try:
@@ -409,4 +424,6 @@ def test_LldpEngine_builder():
     m = p[slldp.LLDPDUManagementAddress]
     assert m.management_address_subtype == 1 and m.management_address == ip_bytes("10.0.0.10")
     assert m.interface_numbering_subtype == 2 and m.interface_number == 0 and m.object_id == b""
+    o = p[slldp.LLDPDUGenericOrganisationSpecific]
+    assert o.org_code == 0x080056 and o.subtype == 1 and o.data == ORG_INFO.encode()
     assert p.haslayer(slldp.LLDPDUEndOfLLDPDU)
