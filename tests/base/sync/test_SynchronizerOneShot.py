@@ -14,13 +14,20 @@
 #   case.
 # - Stimulus: Issue one trigger pulse, hold or re-drive the input around it,
 #   and then assert reset so the one-shot state is exercised from idle and from
-#   active conditions.
+#   active conditions. In the bypass stretched-pulse cases, also re-drive the
+#   trigger once every PULSE_WIDTH_G cycles so every retrigger lands on the
+#   stretcher's terminal count.
 # - Checks: The destination pulse width must match the configured one-shot
 #   length, output polarity must match configuration, bypass must remove the
-#   normal CDC latency, and reset must clear the pulse state.
+#   normal CDC latency, reset must clear the pulse state, and a terminal-count
+#   retrigger must restart the pulse instead of dropping the trigger, so
+#   back-to-back triggers merge into one continuous active run.
 # - Timing: The bench checks the pulse start after synchronizer latency in the
 #   normal path and counts the number of destination cycles that the one-shot
-#   output remains asserted.
+#   output remains asserted. The retrigger scenario relies on the bypass path
+#   asserting the edge strobe one cycle after the input rises, which places a
+#   trigger spaced PULSE_WIDTH_G cycles after the previous one on the last
+#   active cycle of the stretched pulse.
 
 import os
 
@@ -31,6 +38,7 @@ from cocotb.triggers import FallingEdge, RisingEdge, Timer
 
 from tests.common.regression_utils import (
     env_flag,
+    env_int,
     env_sl,
     hdl_parameters_from,
     parameter_case,
@@ -163,6 +171,44 @@ async def reset_behavior_test(dut):
         assert int(dut.dataOut.value) == tb.output_active_value()
         await tb.cycle(1)
         assert int(dut.dataOut.value) == tb.output_inactive_value()
+
+
+@cocotb.test(
+    skip=(
+        not env_flag("BYPASS_SYNC_G", default=False)
+        or env_int("PULSE_WIDTH_G", default=1) < 2
+    ),
+)
+async def terminal_count_retrigger_test(dut):
+    # Only the stretcher (PULSE_WIDTH_G > 1) owns a counter, and only the bypass
+    # path gives the one-cycle trigger spacing needed to land on its terminal
+    # count, so the other sweep cases skip this scenario.
+    tb = TB(dut)
+    await tb.reset()
+
+    # With the synchronizer bypassed, the edge strobe asserts one cycle after
+    # dataIn rises and the stretcher spends the last active cycle of each pulse
+    # at counter = PULSE_WIDTH_G. Driving dataIn active for one cycle every
+    # PULSE_WIDTH_G cycles therefore lands every trigger after the first on
+    # that terminal count.
+    trigger_count = 4
+    samples: list[int] = []
+    for _ in range(trigger_count):
+        tb.dut.dataIn.value = tb.input_active_value()
+        samples.extend(await tb.sample_output(1))
+        tb.dut.dataIn.value = tb.input_inactive_value()
+        samples.extend(await tb.sample_output(tb.pulse_width - 1))
+
+    # Let the final pulse finish and confirm the output returns to idle.
+    samples.extend(await tb.sample_output(tb.pulse_width + 4))
+    runs = _active_run_lengths(samples, tb.output_active_value())
+
+    # Each trigger must produce a full pulse. A trigger on the terminal count
+    # restarts the stretcher, so back-to-back triggers merge into one
+    # continuous run of trigger_count * PULSE_WIDTH_G active cycles. A dropped
+    # trigger shows up as a gap in that run, and the known-bad RTL aborts the
+    # simulation with a counter bound-check failure before the window ends.
+    assert runs == [trigger_count * tb.pulse_width], runs
 
 
 PARAMETER_SWEEP = [

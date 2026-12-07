@@ -102,12 +102,6 @@ begin
       begin
          v := r;
 
-         -- Assert output and start counting when edge seen
-         if (edgeDet = OUT_POLARITY_G) then
-            v.dataOut := OUT_POLARITY_G;
-            v.counter := r.counter + 1;
-         end if;
-
          -- Stop counting when PULSE_WIDTH_G counter to
          if (r.counter = PULSE_WIDTH_G) then
             v.dataOut := not OUT_POLARITY_G;
@@ -115,6 +109,17 @@ begin
          -- Keep counting
          elsif (r.dataOut = OUT_POLARITY_G) then
             v.counter := r.counter + 1;
+         end if;
+
+         -- Assert output and start counting when edge seen while idle or on
+         -- the last cycle of a pulse (r.counter = PULSE_WIDTH_G). The second
+         -- case restarts the count instead of stepping it past its range, so
+         -- triggers spaced PULSE_WIDTH_G cycles apart each produce a full
+         -- pulse and the output stays asserted between them. Edges earlier in
+         -- the pulse are ignored.
+         if (edgeDet = OUT_POLARITY_G) and ((r.dataOut /= OUT_POLARITY_G) or (r.counter = PULSE_WIDTH_G)) then
+            v.dataOut := OUT_POLARITY_G;
+            v.counter := 1;
          end if;
 
          if (RST_ASYNC_G = false and rst = RST_POLARITY_G) then
