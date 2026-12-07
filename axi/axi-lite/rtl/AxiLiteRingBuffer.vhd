@@ -56,6 +56,7 @@ architecture rtl of AxiLiteRingBuffer is
    ------------------------------
    type DataRegType is record
       ramWrEn      : sl;
+      ramWrAddr    : slv(RAM_ADDR_WIDTH_G-1 downto 0);
       ramWrData    : slv(DATA_WIDTH_G-1 downto 0);
       bufferLength : slv(RAM_ADDR_WIDTH_G-1 downto 0);
       firstAddr    : slv(RAM_ADDR_WIDTH_G-1 downto 0);
@@ -64,6 +65,7 @@ architecture rtl of AxiLiteRingBuffer is
 
    constant DATA_REG_INIT_C : DataRegType := (
       ramWrEn      => '0',
+      ramWrAddr    => (others => '0'),
       ramWrData    => (others => '0'),
       bufferLength => (others => '0'),
       firstAddr    => (others => '0'),
@@ -127,7 +129,7 @@ begin
          clka  => dataClk,
          wea   => dataR.ramWrEn,
          rsta  => dataRst,
-         addra => dataR.nextAddr,
+         addra => dataR.ramWrAddr,
          dina  => dataR.ramWrData,
          douta => open,
          clkb  => axilClk,
@@ -182,17 +184,23 @@ begin
 
       -- Increment the addresses on each valid if logging enabled
       if (dataValid = '1') and (enable = '1') then
-         -- Trigger a write
-         v.ramWrEn := '1';
+         -- Trigger a write at the current write pointer. The address is
+         -- registered together with the enable and data so all three reach
+         -- the RAM port on the same cycle.
+         v.ramWrEn   := '1';
+         v.ramWrAddr := dataR.nextAddr;
 
          -- Increment the address
          v.nextAddr := dataR.nextAddr + 1;
-         -- Check if the write pointer = read pointer
+         -- Check if the write pointer = read pointer. Retire the oldest
+         -- sample so a full buffer stays distinct from an empty one; the
+         -- readable window is at most 2**RAM_ADDR_WIDTH_G-1 samples deep.
          if (v.nextAddr = dataR.firstAddr) then
             v.firstAddr := dataR.firstAddr + 1;
          end if;
-         -- Calculate the length of the buffer
-         v.bufferLength := dataR.nextAddr - dataR.firstAddr;
+         -- Calculate the length of the buffer from the updated pointers so
+         -- it counts the sample being written
+         v.bufferLength := v.nextAddr - v.firstAddr;
       end if;
 
       -- Synchronous Reset
