@@ -17,6 +17,7 @@ class UdpEngine(pr.Device):
             numSrv = 0,
             numClt = 0,
             numIgmp = 0,
+            arpProbe = False,  # ARP conflict detection and probing registers (firmware ARP_PROBE_EN_G)
             **kwargs):
         super().__init__(**kwargs)
 
@@ -239,3 +240,95 @@ class UdpEngine(pr.Device):
             linkedGet    = udp.getMacValue,
             dependencies = [self.variables['LocalMacRaw']],
         ))
+
+        if arpProbe:
+            self.add(pr.RemoteCommand(
+                name        = 'ArpProbe',
+                description = 'Send ArpProbeNum ARP probes for our IP, ArpProbeMs apart (RFC 5227); clears ArpConflict',
+                offset      = 0xF80,
+                bitSize     = 1,
+                bitOffset   = 0,
+                function    = pr.BaseCommand.toggle,  # strobe: 1 then 0, so the shadow never re-triggers it
+            ))
+
+            self.add(pr.RemoteCommand(
+                name        = 'ArpAnnounce',
+                description = 'Send one ARP announcement (gratuitous request for our IP)',
+                offset      = 0xF80,
+                bitSize     = 1,
+                bitOffset   = 1,
+                function    = pr.BaseCommand.toggle,  # strobe: 1 then 0, so the shadow never re-triggers it
+            ))
+
+            self.add(pr.RemoteCommand(
+                name        = 'ArpConflictClear',
+                description = 'Clear ArpConflict',
+                offset      = 0xF80,
+                bitSize     = 1,
+                bitOffset   = 2,
+                function    = pr.BaseCommand.toggle,  # strobe: 1 then 0, so the shadow never re-triggers it
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpProbeBusy',
+                description = 'Probes still to send',
+                offset      = 0xF84,
+                bitSize     = 1,
+                bitOffset   = 0,
+                mode        = 'RO',
+                base        = pr.Bool,
+                pollInterval = 1,
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpConflict',
+                description = 'Another MAC used or probed our IP (since the last probe or clear)',
+                offset      = 0xF84,
+                bitSize     = 1,
+                bitOffset   = 1,
+                mode        = 'RO',
+                base        = pr.Bool,
+                pollInterval = 1,
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpProbeMs',
+                description = 'Interval between probes (ms)',
+                offset      = 0xF88,
+                bitSize     = 16,
+                mode        = 'RW',
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpProbeNum',
+                description = 'Probes sent by ArpProbe',
+                offset      = 0xF8C,
+                bitSize     = 4,
+                mode        = 'RW',
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpConflictCnt',
+                description = 'ARP frames from another MAC using or probing our IP',
+                offset      = 0xF90,
+                bitSize     = 32,
+                mode        = 'RO',
+                pollInterval = 1,
+            ))
+
+            self.add(pr.RemoteVariable(
+                name        = 'ArpConflictMacRaw',
+                description = 'MAC of the last conflict (big-Endian configuration)',
+                offset      = 0xF94,
+                bitSize     = 48,
+                mode        = 'RO',
+                hidden      = True,
+            ))
+
+            self.add(pr.LinkVariable(
+                name         = 'ArpConflictMac',
+                description  = 'MAC of the last conflict (human readable)',
+                mode         = 'RO',
+                linkedGet    = udp.getMacValue,
+                dependencies = [self.variables['ArpConflictMacRaw']],
+            ))

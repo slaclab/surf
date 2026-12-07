@@ -25,9 +25,10 @@ from __future__ import annotations
 
 import cocotb
 import pytest
+from cocotbext.axi import AxiResp
 
 from tests.axi.utils import axil_read_u32, axil_write_u32
-from tests.common.regression_utils import run_surf_vhdl_test
+from tests.common.regression_utils import env_flag, hdl_parameters_from, parameter_case, run_surf_vhdl_test
 from tests.ethernet.EthMacCore.ethmac_test_utils import (
     build_ipv4_udp_frame,
     frame_beats_from_bytes,
@@ -35,7 +36,7 @@ from tests.ethernet.EthMacCore.ethmac_test_utils import (
     recv_frame,
     send_contiguous_frame,
 )
-from tests.ethernet.IpV4Engine.ipv4_test_utils import IPV4_RTL_SOURCES
+from tests.ethernet.IpV4Engine.ipv4_test_utils import IPV4_RTL_SOURCES, build_arp_frame
 from tests.ethernet.UdpEngine.udp_test_utils import (
     LEGACY_IPS,
     LEGACY_MAC_WIRES,
@@ -122,12 +123,61 @@ async def udp_engine_wrapper_axil_and_server_path_test(dut):
     assert payload_from_beats(client_observed) == b"udp-wrapper-client-rx"
 
 
-@pytest.mark.parametrize("parameters", [pytest.param({}, id="udp_engine_wrapper_flat_wrapper")])
+ARP_CMD_ADDR = 0xF80           # ARP_PROBE_EN_G registers
+ARP_STATUS_ADDR = 0xF84
+ARP_PROBE_NUM_ADDR = 0xF8C
+ARP_CONFLICT_CNT_ADDR = 0xF90
+ARP_CONFLICT_MAC_ADDR = 0xF94
+OTHER_MAC_WIRE = 0x0A1B2C3D4E5F
+
+
+@cocotb.test()
+async def udp_engine_wrapper_arp_probe_registers_test(dut):
+    bench = await setup_udp_wrapper_bench(dut)
+    if not env_flag("ARP_PROBE_EN_G", default=False):
+        # Default build: the ARP probe registers are not decoded
+        for addr in (ARP_CMD_ADDR, ARP_STATUS_ADDR, ARP_CONFLICT_CNT_ADDR):
+            assert (await bench.axil.read(addr, 4)).resp == AxiResp.DECERR, f"{addr:#x} decoded"
+        return
+
+    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0
+    assert await axil_read_u32(bench.axil, ARP_PROBE_NUM_ADDR) == 3
+
+    # Probe command: an ARP probe for our IP on the MAC side
+    await axil_write_u32(bench.axil, ARP_PROBE_NUM_ADDR, 1)
+    await axil_write_u32(bench.axil, ARP_CMD_ADDR, 0x1)
+    probe = build_arp_frame(opcode=1, sender_mac=LEGACY_MAC_WIRES[0], sender_ip="0.0.0.0",
+                            target_mac=0, target_ip=LEGACY_IPS[0])
+    observed = await recv_frame(bench.mac_sink, clk=bench.clk, ready_signal=dut.mMacTReady, timeout_cycles=256)
+    assert payload_from_beats(observed)[:len(probe)] == probe
+
+    # A gratuitous ARP from another MAC claiming our IP: conflict in the registers
+    gratuitous = build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip=LEGACY_IPS[0],
+                                 target_mac=0, target_ip=LEGACY_IPS[0])
+    send = cocotb.start_soon(send_contiguous_frame(bench.mac_source, frame_beats_from_bytes(gratuitous), clk=bench.clk))
+    await recv_frame(bench.mac_sink, clk=bench.clk, ready_signal=dut.mMacTReady, timeout_cycles=256)  # its reply
+    await send
+    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0x2
+    assert await axil_read_u32(bench.axil, ARP_CONFLICT_CNT_ADDR) == 1
+    mac = (await axil_read_u32(bench.axil, ARP_CONFLICT_MAC_ADDR)) | \
+        ((await axil_read_u32(bench.axil, ARP_CONFLICT_MAC_ADDR + 4)) & 0xFFFF) << 32
+    assert mac.to_bytes(6, "little") == OTHER_MAC_WIRE.to_bytes(6, "big")
+
+    # Clear command
+    await axil_write_u32(bench.axil, ARP_CMD_ADDR, 0x4)
+    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0
+    assert await axil_read_u32(bench.axil, ARP_CONFLICT_CNT_ADDR) == 1
+
+
+@pytest.mark.parametrize("parameters", [
+    pytest.param({}, id="udp_engine_wrapper_flat_wrapper"),
+    parameter_case("arp_probe", ARP_PROBE_EN_G=True),
+])
 def test_UdpEngineWrapper(parameters):
     run_surf_vhdl_test(
         test_file=__file__,
         toplevel="surf.udpenginewrapperflatwrapper",
-        parameters=parameters,
+        parameters=hdl_parameters_from(parameters),
         extra_env=parameters,
         extra_vhdl_sources={"surf": IPV4_RTL_SOURCES + UDP_RTL_SOURCES + [WRAPPER_PATH]},
     )

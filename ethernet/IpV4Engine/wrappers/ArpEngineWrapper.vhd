@@ -22,10 +22,12 @@ use surf.EthMacPkg.all;
 
 entity ArpEngineWrapper is
    generic (
-      TPD_G          : time    := 1 ns;
-      RST_POLARITY_G : sl      := '1';
-      RST_ASYNC_G    : boolean := false;
-      CLK_FREQ_G     : real    := 100.0E+06);
+      TPD_G          : time                  := 1 ns;
+      RST_POLARITY_G : sl                    := '1';
+      RST_ASYNC_G    : boolean               := false;
+      CLK_FREQ_G     : real                  := 100.0E+06;
+      CLIENT_SIZE_G  : positive range 1 to 2 := 1;
+      PROBE_EN_G     : boolean               := true);
    port (
       clk        : in  sl;
       rst        : in  sl;
@@ -45,28 +47,45 @@ entity ArpEngineWrapper is
       ackTReady  : in  sl := '1';
       ackSof     : out sl;
       ackEofe    : out sl;
-      sArpTValid : in  sl;
-      sArpTData  : in  slv(127 downto 0);
-      sArpTKeep  : in  slv(15 downto 0);
-      sArpTLast  : in  sl;
-      sArpTReady : out sl;
-      sArpSof    : in  sl;
-      sArpEofe   : in  sl;
-      mArpTValid : out sl;
-      mArpTData  : out slv(127 downto 0);
-      mArpTKeep  : out slv(15 downto 0);
-      mArpTLast  : out sl;
-      mArpTReady : in  sl := '1';
-      mArpSof    : out sl;
-      mArpEofe   : out sl);
+      -- Second client (CLIENT_SIZE_G = 2)
+      req1TValid : in  sl                     := '0';
+      req1TData  : in  slv(127 downto 0)      := (others => '0');
+      req1TReady : out sl;
+      ack1TValid : out sl;
+      ack1TData  : out slv(127 downto 0);
+      ack1TReady : in  sl                     := '1';
+      -- Address conflict detection and probing
+      probeReq    : in  sl                     := '0';
+      announceReq : in  sl                     := '0';
+      conflictClr : in  sl                     := '0';
+      probeNum    : in  slv(3 downto 0)        := x"3";
+      probeMs     : in  slv(15 downto 0)       := x"03E8";
+      probeBusy   : out sl;
+      conflict    : out sl;
+      conflictMac : out slv(47 downto 0);
+      conflictCnt : out slv(31 downto 0);
+      sArpTValid  : in  sl;
+      sArpTData   : in  slv(127 downto 0);
+      sArpTKeep   : in  slv(15 downto 0);
+      sArpTLast   : in  sl;
+      sArpTReady  : out sl;
+      sArpSof     : in  sl;
+      sArpEofe    : in  sl;
+      mArpTValid  : out sl;
+      mArpTData   : out slv(127 downto 0);
+      mArpTKeep   : out slv(15 downto 0);
+      mArpTLast   : out sl;
+      mArpTReady  : in  sl                     := '1';
+      mArpSof     : out sl;
+      mArpEofe    : out sl);
 end entity ArpEngineWrapper;
 
 architecture rtl of ArpEngineWrapper is
 
-   signal reqMaster  : AxiStreamMasterType              := AXI_STREAM_MASTER_INIT_C;
-   signal reqSlave   : AxiStreamSlaveArray(0 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
-   signal ackMaster  : AxiStreamMasterArray(0 downto 0) := (others => AXI_STREAM_MASTER_INIT_C);
-   signal ackSlave   : AxiStreamSlaveArray(0 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
+   signal reqMaster  : AxiStreamMasterArray(CLIENT_SIZE_G-1 downto 0) := (others => AXI_STREAM_MASTER_INIT_C);
+   signal reqSlave   : AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
+   signal ackMaster  : AxiStreamMasterArray(CLIENT_SIZE_G-1 downto 0) := (others => AXI_STREAM_MASTER_INIT_C);
+   signal ackSlave   : AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
    signal sArpMaster : AxiStreamMasterType              := AXI_STREAM_MASTER_INIT_C;
    signal sArpSlave  : AxiStreamSlaveType               := AXI_STREAM_SLAVE_INIT_C;
    signal mArpMaster : AxiStreamMasterType              := AXI_STREAM_MASTER_INIT_C;
@@ -85,7 +104,7 @@ begin
       v.tLast               := reqTLast;
       axiStreamSetUserBit(EMAC_AXIS_CONFIG_C, v, EMAC_SOF_BIT_C, reqSof, 0);
       axiStreamSetUserBit(EMAC_AXIS_CONFIG_C, v, EMAC_EOFE_BIT_C, reqEofe);
-      reqMaster             <= v;
+      reqMaster(0)          <= v;
    end process reqComb;
 
    -- Flatten the inbound ARP frame stream from the MAC side.
@@ -102,6 +121,22 @@ begin
       axiStreamSetUserBit(EMAC_AXIS_CONFIG_C, v, EMAC_EOFE_BIT_C, sArpEofe);
       sArpMaster            <= v;
    end process sArpComb;
+
+   -- Second client: IP lookup in tData(31:0), MAC answer in tData(47:0)
+   GEN_CLIENT1 : if (CLIENT_SIZE_G = 2) generate
+      reqMaster(1).tValid              <= req1TValid;
+      reqMaster(1).tData(127 downto 0) <= req1TData;
+      req1TReady                       <= reqSlave(1).tReady;
+      ack1TValid                       <= ackMaster(1).tValid;
+      ack1TData                        <= ackMaster(1).tData(127 downto 0);
+      ackSlave(1).tReady               <= ack1TReady;
+   end generate GEN_CLIENT1;
+
+   GEN_NO_CLIENT1 : if (CLIENT_SIZE_G = 1) generate
+      req1TReady <= '0';
+      ack1TValid <= '0';
+      ack1TData  <= (others => '0');
+   end generate GEN_NO_CLIENT1;
 
    reqTReady          <= reqSlave(0).tReady;
    sArpTReady         <= sArpSlave.tReady;
@@ -135,15 +170,25 @@ begin
          TPD_G          => TPD_G,
          RST_POLARITY_G => RST_POLARITY_G,
          RST_ASYNC_G    => RST_ASYNC_G,
-         CLIENT_SIZE_G  => 1,
+         CLIENT_SIZE_G  => CLIENT_SIZE_G,
+         PROBE_EN_G     => PROBE_EN_G,
          CLK_FREQ_G     => CLK_FREQ_G)
       port map (
          localMac         => localMac,
          localIp          => localIp,
-         arpReqMasters(0) => reqMaster,
+         arpReqMasters    => reqMaster,
          arpReqSlaves     => reqSlave,
          arpAckMasters    => ackMaster,
          arpAckSlaves     => ackSlave,
+         probeReq         => probeReq,
+         announceReq      => announceReq,
+         conflictClr      => conflictClr,
+         probeNum         => probeNum,
+         probeMs          => probeMs,
+         probeBusy        => probeBusy,
+         conflict         => conflict,
+         conflictMac      => conflictMac,
+         conflictCnt      => conflictCnt,
          ibArpMaster      => sArpMaster,
          ibArpSlave       => sArpSlave,
          obArpMaster      => mArpMaster,
