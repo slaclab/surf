@@ -131,8 +131,12 @@ begin
    assert RANGE_LSB_G > (POP_SIZE_C +2)
       report "RANGE_LSB_G is too small for POP_FIFO_COUNT_G" severity failure;
 
-   assert RANGE_LSB_G > (PUSH_SIZE_C +2)
-      report "RANGE_LSB_G is too small for PUSH_FIFO_COUNT_G" severity failure;
+   -- The push FIFO index is taken from awaddr(PUSH_SIZE_C+5 downto 6), not
+   -- from bit 2 like the pop and loop indexes, so the space selector at
+   -- awaddr(RANGE_LSB_G+1 downto RANGE_LSB_G) must sit above bit PUSH_SIZE_C+5.
+   assert RANGE_LSB_G > (PUSH_SIZE_C +5)
+      report "RANGE_LSB_G is too small for PUSH_FIFO_COUNT_G: must be greater than "
+      & integer'image(PUSH_SIZE_C+5) severity failure;
 
    -----------------------------------------
    -- pop FIFOs
