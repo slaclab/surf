@@ -140,8 +140,10 @@ begin
                end if;
                -- Check the valid flag and transaction completed
                if (r.valid(r.cnt) = '1') then
-                  -- Reset the flag
-                  v.valid(r.cnt) := '0';
+                  -- Reset the flag, unless the input changed again this cycle (that value still needs its own write)
+                  if (inSlv(r.cnt) = r.inSlv(r.cnt)) then
+                     v.valid(r.cnt) := '0';
+                  end if;
                   -- Setup the AXI-Lite Master request
                   v.req.request  := '1';
                   v.req.rnw      := '0';  -- Write operation
