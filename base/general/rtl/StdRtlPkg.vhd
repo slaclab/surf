@@ -778,7 +778,8 @@ package body StdRtlPkg is
       if number <= base then
          return 1;
       else
-         return logB(base, number/base) + 1;
+         -- Round the quotient up so a dropped remainder cannot under-report the ceiling
+         return logB(base, (number + base - 1)/base) + 1;
       end if;
    end function logB;
 
