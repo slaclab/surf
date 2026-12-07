@@ -230,7 +230,7 @@ begin
          wrEn <= r.tValid and tReady;
 
          -- Synchronous Reset
-         if (RST_ASYNC_G = false and wrRst = '1') then
+         if (RST_ASYNC_G = false and wrRst = RST_POLARITY_G) then
             v := REG_INIT_C;
          end if;
 
@@ -241,7 +241,7 @@ begin
 
       seq : process (wrClk, wrRst) is
       begin
-         if (RST_ASYNC_G and wrRst = '1') then
+         if (RST_ASYNC_G and wrRst = RST_POLARITY_G) then
             r <= REG_INIT_C after TPD_G;
          elsif rising_edge(wrClk) then
             r <= rin after TPD_G;
@@ -273,10 +273,10 @@ begin
 
       process(rdClk, rdRst)
       begin
-         if (RST_ASYNC_G and rdRst = '1') then
+         if (RST_ASYNC_G and rdRst = RST_POLARITY_G) then
             cntRdDomain <= (others => (others => '0')) after TPD_G;
          elsif rising_edge(rdClk) then
-            if (RST_ASYNC_G = false and rdRst = '1') then
+            if (RST_ASYNC_G = false and rdRst = RST_POLARITY_G) then
                cntRdDomain <= (others => (others => '0')) after TPD_G;
             elsif (rdValid = '1') then
                cntRdDomain(conv_integer(rdData(FIFO_WIDTH_C-1 downto CNT_WIDTH_G))) <= rdData(CNT_WIDTH_G-1 downto 0) after TPD_G;
