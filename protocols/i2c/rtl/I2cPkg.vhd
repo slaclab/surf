@@ -178,6 +178,25 @@ package I2cPkg is
 
    type I2cAxiLiteDevArray is array (natural range <>) of I2cAxiLiteDevType;
 
+   -- Optional per-register access policy for 8-bit register addresses.
+   -- dataBytes counts payload bytes; sendByte writes transmit only the command
+   -- selected by the AXI address, with no additional data payload.
+   type I2cAxiLiteRegType is record
+      readEnable  : boolean;
+      writeEnable : boolean;
+      dataBytes   : positive range 1 to 4;
+      sendByte    : boolean;
+   end record;
+
+   constant I2C_AXIL_REG_DISABLED_C : I2cAxiLiteRegType := (
+      readEnable  => false,
+      writeEnable => false,
+      dataBytes   => 1,
+      sendByte    => false);
+
+   type I2cAxiLiteRegTable is array (0 to 255) of I2cAxiLiteRegType;
+   type I2cAxiLiteRegTableArray is array (natural range <>) of I2cAxiLiteRegTable;
+
    constant I2C_AXIL_DEV_ARRAY_DEFAULT_C : I2cAxiLiteDevArray(0 to 3) := (
       0 => (MakeI2cAxiLiteDevType("0000000", 8, 8, '0')),
       1 => (MakeI2cAxiLiteDevType("0000010", 16, 16, '0')),
