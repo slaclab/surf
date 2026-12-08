@@ -158,7 +158,11 @@ begin
       -- Keep the completed byte's index aligned with the registered strobes.
       -- This counts payload bytes across word boundaries, excluding the pointer.
       if r.dataByte = '1' then
-         v.byteIndex := (r.byteIndex+1) mod (BYTE_INDEX_MAX_G+1);
+         if r.byteIndex = BYTE_INDEX_MAX_G then
+            v.byteIndex := 0;
+         else
+            v.byteIndex := r.byteIndex+1;
+         end if;
       end if;
 
       -- Auto increment the address after each read or write

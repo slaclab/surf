@@ -9,7 +9,7 @@
 -- Register widths follow DS20006539 table 7-1; seven-byte accumulators and
 -- SMBus block mode are excluded. Reads are combinational to supply the next
 -- wire byte without adding device latency to the serial model.
--- Reference: https://docs.rs-online.com/8b9c/A700000008496973.pdf
+-- Reference: https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/PAC1951-2-3-4-Single-Multi-Channel-Power-Monitor-with-Accumulator-32V-Full-Scale-Range-DS20006539.pdf
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
