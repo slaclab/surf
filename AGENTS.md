@@ -198,8 +198,10 @@ different base.
   file-by-file summaries, and routine tool output.
 - Relevant tests are expected to have been run before requesting review.
   Do not add routine `Validation` or `Testing` sections, lists of passing tests,
-  or command transcripts unless explicitly requested. This is a reporting
-  convention; the testing requirements above still apply.
+  or command transcripts unless explicitly requested. Do state validation that
+  CI cannot show, such as hardware tests (board, firmware target, and what was
+  exercised), in `Details`. This is a reporting convention; the testing
+  requirements above still apply.
 - Call out relevant tests that were not run, why they were not run, and what
   remains unverified. Also disclose unresolved failures or known limitations.
   Put these exceptions in `Details` so reviewers can assess the remaining risk.
