@@ -22,12 +22,13 @@
 #   A localhost lookup on the second client must be answered on that client
 #   only (none on the first, no ARP frame sent). Address conflict detection
 #   and probing (RFC 5227): probeReq sends probeNum probes (sender IP 0,
-#   target our IP) probeMs apart whatever the prescaler phase, announceReq
-#   one announcement (sender and target IP ours); a gratuitous request or
+#   target our IP) probeMs apart whatever the prescaler phase, probeBusy
+#   until probeMs after the last one, announceReq one announcement (sender
+#   and target IP ours); a gratuitous request or
 #   a reply from another MAC using our IP is a conflict (flag, MAC,
 #   counter), a probe for our IP from another MAC sets probed only, our own
 #   frames and normal requests neither; conflictClr and probeReq clear both
-#   flags.
+#   flags; without an IP address probe and announce requests send nothing.
 #   With PROBE_EN_G false, requests send nothing and nothing is flagged.
 # - Timing: The test uses real ready/valid handshakes for both client and MAC
 #   sides so request/ack routing remains visible.
@@ -257,6 +258,8 @@ async def arp_engine_probe_announce_test(dut):
     gap = (get_sim_time("ns") - t0) / BENCH_PERIOD_NS  # cycles between the two probes
     assert payload_from_beats(second) == probe
     await wait_cycles(bench.clk, 2)
+    assert int(dut.probeBusy.value) == 1  # still listening for a reply to the last probe
+    await wait_cycles(bench.clk, CLK_HZ // 1000 + 16)
     assert int(dut.probeBusy.value) == 0
     assert abs(gap - CLK_HZ // 1000) <= 16, f"probes {gap:.0f} cycles apart, expected {CLK_HZ // 1000}"
     await expect_no_output(m_arp_sink, clk=bench.clk, cycles=64)
@@ -345,6 +348,30 @@ async def arp_engine_conflict_test(dut):
     await recv_frame(m_arp_sink, clk=bench.clk, ready_signal=dut.mArpTReady, timeout_cycles=64)
     assert conflict_state(dut)[:2] == (0, 2)
     assert int(dut.probed.value) == 0
+
+
+@cocotb.test(skip=not PROBE_EN)
+async def arp_engine_probe_no_ip_test(dut):
+    """Without an IP address, probe and announce requests send nothing."""
+    bench, _, m_arp_sink, _, _ = await setup_arp_bench(dut)
+    for name in ("probeReq", "announceReq", "conflictClr"):
+        getattr(dut, name).value = 0
+    dut.probeNum.value = 1
+    dut.probeMs.value = 1
+    dut.localIp.value = 0
+    await wait_cycles(bench.clk, 2)
+    await pulse(dut, "probeReq", bench.clk)
+    await pulse(dut, "announceReq", bench.clk)
+    await wait_cycles(bench.clk, 2)
+    assert int(dut.probeBusy.value) == 0
+    await expect_no_output(m_arp_sink, clk=bench.clk, cycles=CLK_HZ // 1000 + 64)
+
+    # With the address back, a probe goes out
+    dut.localIp.value = LOCAL_IP_CFG
+    await pulse(dut, "probeReq", bench.clk)
+    probe = await recv_frame(m_arp_sink, clk=bench.clk, ready_signal=dut.mArpTReady, timeout_cycles=64)
+    assert payload_from_beats(probe) == build_arp_frame(opcode=1, sender_mac=LOCAL_MAC_WIRE, sender_ip="0.0.0.0",
+                                                        target_mac=0, target_ip=LOCAL_IP)
 
 
 @cocotb.test(skip=PROBE_EN)

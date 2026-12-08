@@ -14,9 +14,15 @@
 --     decides;
 --   * probeReq sends probeNum probes (sender IP 0.0.0.0, target our IP),
 --     probeMs apart, the first right away, and clears conflict and probed;
+--     probeBusy stays high until probeMs after the last probe, so a reply
+--     to it is seen before it falls;
 --   * announceReq sends one announcement (gratuitous request, sender and
 --     target IP ours);
---   * conflictClr clears conflict and probed.
+--   * conflictClr clears conflict and probed;
+--   * without an IP address (localIp = 0, e.g. before DHCP) probeReq and
+--     announceReq send nothing and conflicts are not checked.
+-- Software sequence: probe, wait for probeBusy low, announce only if
+-- neither conflict nor probed is set.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -182,14 +188,16 @@ begin
          v.msCnt := r.msCnt + 1;
       end if;
 
-      -- Probe and announce requests, conflict clear
+      -- Probe and announce requests (none without an IP address), conflict clear
       if (probeReq = '1') then
-         v.probeCnt   := probeNum;
-         v.probeTimer := (others => '0');
-         v.conflict   := '0';
-         v.probed     := '0';
+         if (localIp /= 0) then
+            v.probeCnt   := probeNum;
+            v.probeTimer := (others => '0');
+         end if;
+         v.conflict := '0';
+         v.probed   := '0';
       end if;
-      if (announceReq = '1') then
+      if (announceReq = '1') and (localIp /= 0) then
          v.announce := '1';
       end if;
       if (conflictClr = '1') then
@@ -447,7 +455,7 @@ begin
       -- Registered Outputs
       arpAckMasters <= r.arpAckMasters;
       obArpMaster   <= r.txArpMaster;
-      probeBusy     <= toSl(r.probeCnt /= 0);
+      probeBusy     <= toSl((r.probeCnt /= 0) or (r.probeTimer /= 0));  -- until probeMs after the last probe
       conflict      <= r.conflict;
       probed        <= r.probed;
       conflictMac   <= r.conflictMac;

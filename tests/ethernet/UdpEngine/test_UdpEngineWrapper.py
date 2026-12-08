@@ -125,6 +125,7 @@ async def udp_engine_wrapper_axil_and_server_path_test(dut):
 
 ARP_CMD_ADDR = 0xF80           # ARP_PROBE_EN_G registers
 ARP_STATUS_ADDR = 0xF84
+ARP_PROBE_MS_ADDR = 0xF88
 ARP_PROBE_NUM_ADDR = 0xF8C
 ARP_CONFLICT_CNT_ADDR = 0xF90
 ARP_CONFLICT_MAC_ADDR = 0xF98   # 64-bit aligned
@@ -150,6 +151,7 @@ async def udp_engine_wrapper_arp_probe_registers_test(dut):
 
     # Probe command: an ARP probe for our IP on the MAC side
     await axil_write_u32(bench.axil, ARP_PROBE_NUM_ADDR, 1)
+    await axil_write_u32(bench.axil, ARP_PROBE_MS_ADDR, 1)  # busy clears right after the probe
     await axil_write_u32(bench.axil, ARP_CMD_ADDR, 0x1)
     probe = build_arp_frame(opcode=1, sender_mac=LEGACY_MAC_WIRES[0], sender_ip="0.0.0.0",
                             target_mac=0, target_ip=LEGACY_IPS[0])

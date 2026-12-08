@@ -244,7 +244,8 @@ class UdpEngine(pr.Device):
         if arpProbe:
             self.add(pr.RemoteCommand(
                 name        = 'ArpProbe',
-                description = 'Send ArpProbeNum ARP probes for our IP, ArpProbeMs apart (RFC 5227); clears ArpConflict and ArpProbed',
+                description = ('Send ArpProbeNum ARP probes for our IP, ArpProbeMs apart (RFC 5227), none without an IP; '
+                               'clears ArpConflict and ArpProbed'),
                 offset      = 0xF80,
                 bitSize     = 1,
                 bitOffset   = 0,
@@ -253,7 +254,7 @@ class UdpEngine(pr.Device):
 
             self.add(pr.RemoteCommand(
                 name        = 'ArpAnnounce',
-                description = 'Send one ARP announcement (gratuitous request for our IP)',
+                description = 'Send one ARP announcement (gratuitous request for our IP), none without an IP',
                 offset      = 0xF80,
                 bitSize     = 1,
                 bitOffset   = 1,
@@ -271,7 +272,7 @@ class UdpEngine(pr.Device):
 
             self.add(pr.RemoteVariable(
                 name         = 'ArpProbeBusy',
-                description  = 'Probes still to send',
+                description  = 'Probing: probes still to send, or within ArpProbeMs of the last one',
                 offset       = 0xF84,
                 bitSize      = 1,
                 bitOffset    = 0,
@@ -330,12 +331,13 @@ class UdpEngine(pr.Device):
             ))
 
             self.add(pr.RemoteVariable(
-                name        = 'ArpConflictMacRaw',
-                description = 'MAC of the last conflict (big-Endian configuration)',
-                offset      = 0xF98,
-                bitSize     = 48,
-                mode        = 'RO',
-                hidden      = True,
+                name         = 'ArpConflictMacRaw',
+                description  = 'MAC of the last conflict (big-Endian configuration)',
+                offset       = 0xF98,
+                bitSize      = 48,
+                mode         = 'RO',
+                hidden       = True,
+                pollInterval = 1,
             ))
 
             self.add(pr.LinkVariable(
