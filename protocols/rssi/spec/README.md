@@ -3,10 +3,13 @@
 The [RSSI v1 specification](rssi-v1.md) defines the protocol's wire format
 and endpoint behavior: framing, headers, negotiation, sequencing,
 acknowledgment, reliability, flow control, keepalive, and connection lifecycle.
-It is a review draft with stable requirement identifiers.
+Revision 0.4 is a review draft with stable requirement identifiers, a receive-action
+matrix, explicit ACK repair, and examples of loss, negotiation, and flow control.
 
 [Open protocol questions](open-questions.md) identify the decisions that must
-be resolved before the draft can be considered complete. The specification
+be resolved before the draft can be considered complete. The register includes
+concrete proposals, clearly distinguished from the draft's normative rules.
+The specification
 applies independently of implementation language, platform, internal
 architecture, or application framework.
 
@@ -36,11 +39,11 @@ The HTML target creates the specification, open-question register, and style
 guide under `build/specs/protocols/rssi/` at the repository root. CSS and SVG
 figures are embedded, so those HTML files can be distributed together without
 additional assets. The PDF target prints the specification with a compatible
-browser (Google Chrome, Chromium, or Edge); `CHROME_BIN` can select it explicitly.
+browser (Google Chrome, Chromium, or Edge). Set `CHROME_BIN` to select it explicitly.
 The browser uses a disposable profile. Both formats use the shared screen/print
 stylesheet. Generated editions are ignored build products.
 
 The PDF is a reading edition. Follow named rule IDs in the Markdown or HTML
 edition for test citations. The PDF includes the open-question register as an appendix generated from the
-same companion source; its question links stay within the PDF. The separate
+same companion source. Its question links stay within the PDF. The separate
 editorial style guide is available in the source and HTML editions.

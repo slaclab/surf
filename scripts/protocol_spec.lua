@@ -74,6 +74,15 @@ function Pandoc(doc)
     end
   end
 
+  -- Keep each table's immediate introduction attached to its first rows.
+  -- Tables themselves may split so a long reference does not strand its title.
+  for index = #blocks, 2, -1 do
+    if blocks[index].t == "Table" and blocks[index - 1].t == "Para" then
+      blocks[index - 1] = pandoc.Div(
+        {blocks[index - 1]}, pandoc.Attr("", {"table-intro"}))
+    end
+  end
+
   -- Group a numbered illustration with its caption and explanatory paragraph.
   -- Preserve the parsed inlines so citations still receive normal link handling.
   local grouped = pandoc.List()

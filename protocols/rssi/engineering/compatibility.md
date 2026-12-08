@@ -151,6 +151,19 @@ sticky LocalBusy history register from current wire BUSY. The earlier review
 also found short-timeout integration failures. Longer-timeout success alone
 does not resolve whether that operating point is supported.
 
+[Issue #1580](https://github.com/slaclab/surf/issues/1580) supplies a more specific
+case: sustained server BUSY with outstanding client DATA prevents client NULL
+transmission, while BUSY suppresses retransmission. The server's outgoing BUSY
+ACKs cannot refresh its incoming liveness timer. The reported reproduction is
+on `a23d3ccf6` with a local test follow-up; this review did not rerun it. The
+relevant TX/monitor behavior is also present in the specification baseline.
+The issue does not establish the behavior of a real Rogue pairing.
+
+Revision 0.4's LIVE-04 makes the interaction explicit. Q-06 proposes ACK-only
+client keepalive when a new NULL is blocked, with bounded pressure expiry and
+lost-release recovery still to decide. This proposal also depends on Q-08's
+ACK-only SEQ admission policy; it is not an implemented fix.
+
 ## C-08: ACK validation and large windows
 
 Current SURF TX distinguishes outstanding, recent stale, and unsent ACKs using
@@ -178,9 +191,14 @@ normal draft transmit form uses plain RST without requiring receivers to
 reject deployed RST+BUSY. Decide the complete receive grammar after testing
 these combinations; they must not carry application payload.
 
-SURF waits for the final handshake ACK. Inspected Rogue server source enters
-Open after transmitting SYN+ACK and its SYN ACK-number initialization requires
-separate verification. Test lost SYN, SYN+ACK, final ACK, repeated SYN during
+SURF waits for the final handshake ACK. Revision 0.4 now defines ordinary
+client establishment after submitting the final ACK and server establishment
+after accepting it. Inspected Rogue server source enters Open after transmitting
+SYN+ACK. Its ACK-number initialization also requires separate verification:
+the constructor initializes `ackSeqRx_` to zero, the SYN receive path updates
+`lastSeqRx_` but not `ackSeqRx_`, and only the client final-ACK path assigns
+`ackSeqRx_ = lastSeqRx_`. Test a server with a nonzero client initial sequence.
+Test lost SYN, SYN+ACK, final ACK, repeated SYN during
 Open, and close while negotiating, in both roles. A working software client
 against a hardware server does not qualify Rogue's server role.
 
@@ -197,6 +215,16 @@ empty. Rogue's open-state NULL decision is based on transmit idle time. Test
 idle-with-outstanding-DATA, loss, and late ACKs so a NULL cannot cause skipped
 DATA delivery. Keepalive and loss recovery must both hold.
 
+Rogue's `stateOpen()` NULL path has no corresponding outstanding-count gate
+before `transportTx(head, doNull, false)`, although `applicationRx()` gates DATA
+on `txListCount_ < curMaxBuffers_`. Check full-window NULL generation against
+LIVE-04. This is a source-derived test requirement, not an observed overflow.
+
+Rogue's open-state ACK scheduling also lacks a special immediate-NULL branch;
+SURF's monitor requests one on valid NULL. Revision 0.4 ACK-03 makes the intended
+response opportunity and cumulative-timeout ceiling explicit. Neither source
+inspection nor the existing NULL tests qualifies all application-stall cases.
+
 ## C-11: Reconnection and old datagrams
 
 The old specification asks for a unique connection identifier, but the field
@@ -205,6 +233,54 @@ field nor 8-bit sequence numbers guarantee identification of arbitrarily
 delayed old DATA after reconnect/wrap. Separate local FIFO cleanup from
 network session isolation. Specify a network lifetime/drain assumption or a
 future extension if stronger isolation is required; do not invent a v1 field.
+
+## C-12: Receive sequence and independent control admission
+
+Baseline `RssiRxFsm` lines 395-419 apply a current-or-next SEQ screen to all
+ordinary segments. The RX at `a23d3ccf6` retains it. Rogue `transportRx()` processes
+ACK and BUSY before DATA/NULL sequence classification and has no equivalent
+pure-ACK SEQ gate. After missed DATA, the sender's next-send SEQ in a pure ACK
+may be ahead of the peer's receive frontier by more than one.
+
+RX-03 now distinguishes these decisions from ACK-number interval validation.
+Q-08 proposes independent admission of pure ACK/control and states the remaining
+NULL/RST sequence questions. Exercise pure ACK after several lost forward DATA
+segments, valid DATA with a stale reverse ACK, out-of-order NULL, and RST after
+lost DATA. A correct header checksum alone does not establish full admission.
+
+## C-13: Lost ACK and duplicate response
+
+Revision 0.4 adds ACK-04: a recognized, fully validated duplicate already covered
+by the advertised ACK frontier requests another ACK within the cumulative ACK
+timeout. This is an explicit repair obligation, not a claim of current endpoint
+conformance. `RssiMonitor` has no duplicate-DATA-specific request; Rogue uses
+pending ACK progress, BUSY, or idle NULL scheduling rather than that trigger.
+
+The existing `lost_server_ack_control_does_not_duplicate_delivery_test` checks
+one delivered frame, dropped control traffic, and connection state during a
+fixed observation interval. Add an assertion that the original sender's retained
+slot is released without requiring new application DATA. Cover already-covered
+duplicates separately from duplicates still waiting behind application pressure,
+and verify that repeated duplicates cannot postpone the first response deadline.
+
+## Standards lineage and source-to-rule comparison
+
+These are references for review, not incorporation of another protocol's rules
+into RSSI. The original RSSI HTML and Word attachment disagree on some details;
+reconciliations and proposed new obligations remain explicitly identified.
+
+| Source section | RSSI area | Relationship |
+| --- | --- | --- |
+| [RFC 908](../references/rfc/rfc908.txt), sections 3.4.1-3.4.4 and OPEN processing, page 28 | SEQ-01/02, ACK-01/04, RTX-01 | Sequence/cumulative-ACK lineage; OPEN processing repeats the current ACK for unacceptable SEQ. RDP has different sequence width, EACK, and checksum behavior. |
+| [RFC 908](../references/rfc/rfc908.txt), section 3.2.5 | CLOSE-01/02, Q-03 | CLOSE-WAIT is historical protection during teardown; RSSI must define its own lifetime/isolation policy rather than silently inheriting that state. |
+| [RFC 1151](../references/rfc/rfc1151.txt), header changes and minor errors | CHK-01, ACK-01/02 | Introduces the 16-bit Internet checksum for RDP and corrects oldest-unacknowledged versus last-ACK arithmetic. Discusses receive storage when ACK precedes application consumption. |
+| [RUDP draft](../references/rfc/draft-ietf-sigtran-reliable-udp-00.txt), section 1.3 | WIRE-01 through WIRE-06, NEG-02/04 | RUDP uses 6/28-byte headers, different CHK semantics, header-inclusive maximum size, and fixed millisecond units. RSSI uses 8/24-byte headers and its own size/unit conventions. |
+| RUDP section 1.4; archived RSSI connection section | CONN-01/02, Q-02/05 | Client proposal, server selection, and client acceptance/rejection; RSSI recovery decisions remain explicit. |
+| [RSSI page](../references/confluence/reliable-slac-streaming-protocol-rssi.html), NULL and flow-control sections; [SYN diagram](../references/confluence/attachments/rssi-syn-segment.png) | WIRE-05, ACK-03, BUSY-01/02, LIVE-01 | RSSI field placement, one-third client NULL interval, immediate NULL response, and BUSY refresh guidance; ACK-based liveness is the maintained reconciliation described above. |
+
+The original 32-bit RDP checksum is not RSSI's checksum. The RUDP draft's CHK
+bit selects checksum coverage; RSSI's SYN CHK bit enables header checksumming.
+Those distinctions should remain visible when importing examples or tests.
 
 ## Review exit criteria
 

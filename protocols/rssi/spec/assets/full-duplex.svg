@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="430" viewBox="0 0 700 430" role="img" aria-labelledby="title desc">
+  <title id="title">Full-duplex DATA and receive pressure</title>
+  <desc id="desc">A sends DATA 0x21 with ACK 0x80 and BUSY. B sends DATA 0x81 acknowledging A's 0x21. A retains B's DATA while its application is stalled and sends DATA 0x22 still acknowledging 0x80 with BUSY. B acknowledges 0x22. A later clears BUSY and acknowledges 0x81 using next-send sequence 0x23.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L7,3 Z" fill="#245b78"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: Arial, sans-serif; fill: #14213d; font-size: 16px; }
+    .small { font-size: 14px; }
+    .line { stroke: #245b78; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+    .life { stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .box { fill: #edf3f6; stroke: #94a3b8; stroke-width: 1.5; }
+  </style>
+  <rect width="100%" height="100%" fill="white"/>
+  <rect x="45" y="10" width="200" height="42" rx="6" class="box"/>
+  <rect x="455" y="10" width="200" height="42" rx="6" class="box"/>
+  <text x="145" y="37" text-anchor="middle" font-weight="bold">Endpoint A</text>
+  <text x="555" y="37" text-anchor="middle" font-weight="bold">Endpoint B</text>
+  <path d="M145,55 V370 M555,55 V370" class="life"/>
+  <text x="350" y="83" text-anchor="middle" class="small">DATA · SEQ=0x21 · ACK=0x80 · BUSY=1</text>
+  <path d="M145,95 H555" class="line"/>
+  <text x="350" y="143" text-anchor="middle" class="small">DATA · SEQ=0x81 · ACK=0x21 · BUSY=0</text>
+  <path d="M555,155 H145" class="line"/>
+  <text x="350" y="203" text-anchor="middle" class="small">DATA · SEQ=0x22 · ACK=0x80 · BUSY=1</text>
+  <path d="M145,215 H555" class="line"/>
+  <text x="350" y="263" text-anchor="middle" class="small">ACK · SEQ=0x82 · ACK=0x22 · BUSY=0</text>
+  <path d="M555,275 H145" class="line"/>
+  <text x="350" y="328" text-anchor="middle" class="small">Release: ACK · SEQ=0x23 · ACK=0x81 · BUSY=0</text>
+  <path d="M145,340 H555" class="line"/>
+  <text x="350" y="395" text-anchor="middle" class="small">A retains B's DATA while its application is stalled.</text>
+  <text x="350" y="416" text-anchor="middle" class="small">Informative: within both send windows. Timing is not to scale.</text>
+</svg>

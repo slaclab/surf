@@ -138,8 +138,8 @@ figure {
   table {
     font-size: 8.5pt;
     background: #ffffff;
-    break-inside: avoid-page;
-    page-break-inside: avoid;
+    break-inside: auto;
+    page-break-inside: auto;
   }
 
   thead {
@@ -243,4 +243,30 @@ a[id^="RSSI-"] { scroll-margin-top: 1.5rem; }
 #title-block-header .abstract-title { display: none; }
 @media print {
   #title-block-header .abstract { font-size: 10pt; }
+}
+
+/* Attach introductions to table starts while allowing long tables to continue. */
+.table-intro > p { margin-bottom: 0.6rem; }
+@media print {
+  .table-intro {
+    break-inside: avoid-page;
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+  .table-intro + table {
+    break-before: avoid-page;
+    page-break-before: avoid;
+  }
+  .keep-together {
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+  .wire-encoding table {
+    margin: 0.65rem 0 0.85rem;
+    line-height: 1.25;
+  }
+  .wire-encoding th, .wire-encoding td {
+    padding-top: 0.18rem;
+    padding-bottom: 0.18rem;
+  }
 }

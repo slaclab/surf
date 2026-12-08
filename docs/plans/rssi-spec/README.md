@@ -16,8 +16,20 @@ changed by this task.
 
 ## Scope and status
 
-Narrative review draft revision 0.3 complete; protocol review and interoperability
-qualification remain. Style decisions were accepted on 2026-12-08 and recorded
+The [2026-12-08 source and editorial review](review-2026-12-08.md) is complete.
+It confirms the core encoding and identifies behavioral completion blockers,
+implementation differences, and suggested prose/pagination improvements.
+The user requested application of the review on 2026-12-08. Revision 0.4 is
+complete: receive decisions, ACK repair, role-specific establishment, parameter
+agreement, sequence lifetime, and BUSY/keepalive interactions are expanded;
+worked examples and engineering evidence are added; HTML/PDF are rebuilt and
+checked. Existing rule IDs are preserved and material additions are recorded
+in the verification map. Disputed policies have explicit decision proposals
+in the question register, not an implied claim of implementation agreement.
+No RTL changes, simulation runs, staging, or commits were part of this revision.
+
+Narrative review draft revision 0.4 complete; remaining protocol decisions and
+interoperability qualification are open. Style decisions were accepted on 2026-12-08 and recorded
 before the specification revision.
 Protocol-only documents live under `protocols/rssi/spec/`; implementation
 comparisons/test mappings live under `protocols/rssi/engineering/`; archived
@@ -235,3 +247,98 @@ hashes. Git whitespace warnings in those verbatim sources are preserved;
 its two conflict-marker warnings are reStructuredText `Logging` heading
 underlines, not merge conflicts. Maintained files pass the staged whitespace
 check, and no generated build output is staged.
+
+## Review improvements applied (2026-12-08, revision 0.4)
+
+Applied the source/editorial review while preserving the implementation-independent
+protocol document. Added an operational overview distinguishing send window,
+receive frontier, advertised ACK frontier, and peer ACK frontier. Moved byte
+order and header recognition into the wire chapter and qualified the reliability
+promise with the sequence-lifetime assumption.
+
+New rules are ACK-04 (bounded repeat ACK after a recognized covered duplicate),
+LIVE-04 (keepalive and window constraints during BUSY), and RX-03 (receive-action
+matrix). ACK-03 now specifies threshold/deadline behavior and the NULL-response
+ceiling; CONN-01 defines ordinary role-local establishment. NULL cannot cross a
+DATA gap, and transport binding explicitly owns peer association. The verification
+map records these refinements instead of implying unchanged rule semantics.
+
+The question register now contains nine questions with concrete proposals or
+review directions. Q-08 isolates control-SEQ/independent-control admission and
+Q-09 isolates identifier semantics; established-role completion and nonzero ACK
+scheduling are no longer left wholly unspecified. Common capacity minima,
+per-unit retry budgets, ACK-only keepalive under blocked NULL, handshake recovery,
+and reserved-field policies remain proposals, not claims of deployed agreement.
+Examples dependent on them state their assumptions.
+
+Added completed lost-ACK recovery, NULL-behind-gap, asymmetric negotiation,
+sustained-BUSY/liveness, and lost-final-ACK examples. Added an original full-duplex
+SVG. Engineering notes retain the standards comparison, source differences,
+reported #1580 evidence, and specific missing experiments outside the protocol.
+
+The rendering refinement keeps table introductions with their first rows and
+allows long tables to continue with repeated column headings. The legal-segment
+table and its qualifications remain together; compact wire-table spacing keeps
+the wire chapter to two pages without reducing font sizes. Reworked the layering
+SVG horizontally so its chapter no longer strands the datagram rule. Preserved
+major-section page starts and complete figure/caption/explanation groups.
+
+Validation:
+
+- 39 unique rule IDs (the original 36 plus three) are mapped to verification.
+- Six vectors pass independent arithmetic and the existing SURF oracle; all 33
+  recovered artifacts retain their hashes.
+- Maintained Markdown links/anchors and whitespace pass. Three standalone HTML
+  files have 168 working local links, 39 styled rule headings, and four embedded
+  figures. The diagram sources parse as SVG.
+- `make html pdf` succeeds with the installed toolchain. Chrome first aborted
+  in the sandbox; the same renderer completed outside it using its disposable
+  profile. No software/environment changes were needed.
+- The 30-page PDF contains all 39 IDs and nine questions. All 15 major sections
+  and the appendix start new pages. Each of four figures stays with its complete
+  caption/explanation (pages 3, 9, 23, 24). No text crosses the checked page
+  bounds and there are no temporary-file or external-file annotations.
+- Visually inspected the overview, wire chapter, receive matrix continuation,
+  and full-duplex page. The BUSY example's arrival gaps and final 800 ms silence
+  deadline were checked arithmetically.
+- No simulation or live interoperability tests ran. Generated editions remain
+  ignored; source and review changes are unstaged and uncommitted.
+
+Scratch checks: `/tmp/check-rssi-spec-v04.py` and
+`/tmp/check-rssi-v04-editions.py`. Next work is review/adoption of the remaining
+policy proposals, followed by separately scoped implementation and conformance
+work; the draft does not certify current endpoints.
+
+## Sentence and punctuation pass (2026-12-08)
+
+Applied the requested preference for one clear assertion per sentence throughout
+the spec, question register, reading guide, and figure annotations. Removed the
+title's em dash and split or recast clauses that used semicolons. The main spec
+now has 29 semicolons, down from 145. Those retained separate references or
+labeled timing constraints in compact tables. The question register and reading
+guide no longer use semicolons. The handshake figure's text alternative retains
+semicolons to separate the exchange's four steps. CSS punctuation is unchanged.
+
+Recorded the convention in the shared style guide without banning either mark.
+This is an editorial refinement of revision 0.4, with no protocol decisions or
+requirement changes. Compared against a pre-edit snapshot to check headings,
+anchors, code, links, and requirement keywords. Reviewed the wording changes
+for preserved conditions and obligations. All four SVGs retain their structure
+and geometry.
+
+Validation: maintained links, all 39 mapped rule IDs, six wire vectors, archive
+hashes, and whitespace checks pass. Rebuilt HTML/PDF and checked all 168 HTML
+links. The PDF remains 30 pages, with unchanged major-section starts and figure
+placement. Figures stay with their captions and explanations, and text remains
+inside the page bounds. Visually reviewed the wire tables and receive matrix.
+Shortened one qualification to keep its Q-05 reference on the same line.
+No RTL or interoperability tests ran. Nothing staged or committed.
+
+## Revision 0.4 commit checkpoint (2026-12-08)
+
+The user requested committing the reviewed specification improvements and the
+sentence/punctuation pass. This checkpoint includes the source review record,
+revision 0.4 rules and examples, open questions, engineering mappings, figures,
+and publishing/style changes. Validation is recorded above. Earlier statements
+about unstaged or uncommitted work describe those earlier checkpoints. Generated
+HTML/PDF remain ignored. The remaining protocol decisions are still open.

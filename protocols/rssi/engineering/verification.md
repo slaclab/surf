@@ -18,17 +18,37 @@ and state/timer summaries are explanatory and do not add requirements.
 | RSSI-CHK-01/02 | [Checksum](../../../tests/protocols/rssi/test_RssiChksum.py), HeaderReg, RX | SYN second-fold carry vector, checksum-disabled compatibility, invalid header side-effect checks |
 | RSSI-NEG-01/02/03/04/05, RSSI-CONN-01/02 | [Connection FSM](../../../tests/protocols/rssi/test_RssiConnFsm.py), [core](../../../tests/protocols/rssi/test_RssiCore.py) | Real peers, mismatched parameters, asymmetric capacities, role reversal, exact payload boundaries, loss of each handshake message |
 | RSSI-SEQ-01/02, RSSI-ACK-01/02 | [TX](../../../tests/protocols/rssi/test_RssiTxFsm.py), RX, [stale ACK](../../../tests/protocols/rssi/test_RssiCoreStaleAck.py) | Real peer wrap, stale/future ACK classification, duplicate reverse ACK, full-window and delayed-packet checks |
-| RSSI-ACK-03, RSSI-RTX-01/02 | [Monitor](../../../tests/protocols/rssi/test_RssiMonitor.py), TX, core | Seeded DATA/ACK loss, retransmitted payload equality, retry-budget traces, NULL with outstanding DATA |
+| RSSI-ACK-03/04, RSSI-RTX-01/02 | [Monitor](../../../tests/protocols/rssi/test_RssiMonitor.py), TX, core | Seeded DATA/ACK loss; repeat ACK after covered duplicates; prove original sender slot release; oldest response deadline under repeated arrivals; retransmitted payload equality; retry-budget traces; NULL with outstanding DATA |
 | RSSI-BUSY-01/02/03 | [Core BUSY](../../../tests/protocols/rssi/test_RssiCoreBusy.py), Monitor, core/wrapper | Both consumers stalled, lost release, renewed progress, realistic timeout budgets, real FIFO/XPM behavior |
-| RSSI-LIVE-01/02/03 | Monitor, [core keepalive](../../../tests/protocols/rssi/test_RssiCoreKeepalive.py) | Real Rogue client with ACK-only replies for multiple NULL intervals, then silence; Rogue server-role qualification |
+| RSSI-LIVE-01/02/03/04 | Monitor, [core keepalive](../../../tests/protocols/rssi/test_RssiCoreKeepalive.py) | Real Rogue ACK-only replies; full-window/remote-BUSY keepalive for multiple NULL periods; no NULL slot overrun; silence after BUSY; Rogue server-role qualification; distinguish the reported #1580 result from baseline coverage |
 | RSSI-CLOSE-01/02 | core, [multi-stream wrapper](../../../tests/protocols/rssi/test_RssiCoreWrapperMultiStream.py) | Peer process death, mid-frame reconnect, no old local payload replay, first SRP transaction after reconnect |
-| RSSI-RX-01/02 | RX; later hardening belongs to PR #1456, not this baseline | Permanent regressions for #1578/#1579, SYN boundary and payload overrun checks; no ACK/parameter publication on malformed input |
+| RSSI-RX-01/02/03 | RX; later hardening belongs to PR #1456, not this baseline | #1578/#1579; SYN boundary and payload overruns; no malformed-input ACK/BUSY/liveness effects; pure ACK SEQ after lost DATA; NULL beyond a gap; RST after loss; classify Q-08 outcomes before claiming conformance |
 | RSSI-ADAPT-01/02 | [Wrapper](../../../tests/protocols/rssi/test_RssiCoreWrapper.py), multi-stream wrapper | Real packetizer versions/options, partial final bytes, routing, hardware resource/timing and complete deployed stack |
 
 Broad core, wrapper, multi-stream and AXI-Lite nodes are gated in this baseline.
 Do not count them as passing default coverage. Independent wire-peer tests
 remain necessary even after real-Rogue pairing: normal software will not
 generate all malformed framing and invalid ACK scenarios.
+
+## Revision 0.4 requirement changes
+
+The original 36 IDs remain; three new IDs make previously missing obligations
+explicit. No existing test is newly certified by this documentation change.
+
+| Rules | Change from revision 0.3 | Verification consequence |
+| --- | --- | --- |
+| RSSI-ACK-04, new | Bounded repeat ACK for a recognized duplicate already covered by the advertised frontier | Observe sender-buffer release, not only duplicate-free application output |
+| RSSI-LIVE-04, new | Keepalive obligation survives remote BUSY; NULL still consumes the ordinary window | Hold pressure across multiple NULL intervals and preserve true silence detection; Q-06 mechanism remains proposed |
+| RSSI-RX-03, new | Receive-action matrix and atomic control qualification; explicit open SEQ policies | Independently check payload, reverse ACK, BUSY, and liveness effects; Q-08 remains open |
+| RSSI-ACK-03, refined | Define nonzero threshold, earliest pending deadline, and NULL response ceiling | Threshold-minus/at/plus, timeout, repeated arrivals, pending application pressure, and NULL behind DATA |
+| RSSI-CONN-01/02, refined | Ordinary client/server local completion events; narrow Q-05 to recovery | Assert exact role-local readiness and no early application delivery; test recovery separately |
+| RSSI-SEQ-02, clarified | NULL cannot acknowledge across a DATA gap | Lost DATA followed by NULL must preserve the cumulative frontier |
+| RSSI-ADAPT-01, extended | Explicit peer association and documented sequence-lifetime assumptions | Unrelated-peer datagrams cannot mutate a connection; identify reuse assumptions in each result |
+| Scope and terminology | Put the lifetime qualification beside the reliability promise; distinguish receive, advertised, and peer ACK frontiers | No unqualified claim of arbitrary-delay protection |
+
+Q-02 through Q-09 now include concrete review directions or proposed resolutions.
+They are not additional normative rules. Tests using a proposal must record
+that interpretation until the corresponding decision is adopted.
 
 ## Required interoperability fixture
 
