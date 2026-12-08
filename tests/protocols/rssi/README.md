@@ -91,6 +91,22 @@ these wire-format cases. Run the leaf and core integration checks with:
     tests/protocols/rssi/test_RssiCoreRx.py
 ```
 
+## RX Delivery Timing
+
+`test_RssiRxFsmDelivery.py` checks queued DATA with one, two and four payload
+words, negotiated windows of two and four slots, partial final `TKEEP`, pauses
+between frames and repeated buffer reuse. With no pause, successive queued
+N-word frames must start N+1 clocks apart: three clocks for two-word frames.
+Every beat's data and framing are checked alongside that timing requirement.
+
+The release state can enter READ directly only for an already committed next
+DATA slot. Freshly published slots retain the buffer-check/read sequence so a
+first-word RAM read cannot race the final write. Arrival offsets around the
+preceding frame's release exercise this boundary; a single-slot window checks
+that the released slot is not delivered again. Close/reopen during the queued
+handoff must discard the old connection's remaining frame. These tests use the
+production checksum and synchronous RAM and run in the default suite.
+
 ## Keepalive Compatibility Regression
 
 The [implementation compatibility contract](../../../protocols/rssi/README.md#keepalive-compatibility-contract)

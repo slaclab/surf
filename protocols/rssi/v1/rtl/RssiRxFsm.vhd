@@ -838,8 +838,18 @@ begin
             -- Init the master no SSI communication
             v.appSsiMaster := SSI_MASTER_INIT_C;
 
-            -- Next state immediately
-            v.appState := CHECK_BUFFER_S;
+            -- The next address is already presented to the synchronous RAM
+            -- during SENT_S. An already committed DATA slot can therefore
+            -- enter READ_S directly, avoiding another buffer-check cycle.
+            -- Use r to exclude a slot being published on this same edge;
+            -- its final write may still collide with the first RAM read.
+            if (v.txBufferAddr /= r.txBufferAddr and
+                r.windowArray(conv_integer(v.txBufferAddr)).occupied = '1' and
+                r.windowArray(conv_integer(v.txBufferAddr)).segType = "001") then
+               v.appState := READ_S;
+            else
+               v.appState := CHECK_BUFFER_S;
+            end if;
 
          ----------------------------------------------------------------------
          when others =>

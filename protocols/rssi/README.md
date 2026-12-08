@@ -228,6 +228,12 @@ receive buffer or produce another application frame. Its ACK is still reported
 when the header, ACK window, and payload termination pass validation. This
 allows acknowledgment progress for traffic in the opposite direction.
 
+Already buffered DATA segments drain to the application with one idle clock
+between frames when pause is clear. Thus queued two-word segments start three
+clocks apart. The receiver retains the synchronous RAM read wait for newly
+published segments; this is an application-buffer rate, not an end-to-end
+transport throughput guarantee.
+
 ## Regression Coverage
 
 Run the default suite with:
