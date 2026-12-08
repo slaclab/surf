@@ -5,6 +5,8 @@ and endpoint behavior: framing, headers, negotiation, sequencing,
 acknowledgment, reliability, flow control, keepalive, and connection lifecycle.
 Revision 0.4 is a review draft with stable requirement identifiers, a receive-action
 matrix, explicit ACK repair, and examples of loss, negotiation, and flow control.
+The [PDF reading edition](rssi-v1.pdf) is a standalone copy for sharing and review,
+including the open-question register as an appendix.
 
 [Open protocol questions](open-questions.md) identify the decisions that must
 be resolved before the draft can be considered complete. The register includes
@@ -41,7 +43,19 @@ figures are embedded, so those HTML files can be distributed together without
 additional assets. The PDF target prints the specification with a compatible
 browser (Google Chrome, Chromium, or Edge). Set `CHROME_BIN` to select it explicitly.
 The browser uses a disposable profile. Both formats use the shared screen/print
-stylesheet. Generated editions are ignored build products.
+stylesheet. Build outputs are ignored. A reviewed snapshot is tracked as
+`rssi-v1.pdf` beside the source so readers can obtain the PDF without building it.
+
+After changing the specification, question register, figures, or rendering rules,
+rebuild and check the PDF, then refresh the tracked snapshot from this directory:
+
+```sh
+make pdf
+cp ../../../build/specs/protocols/rssi/rssi-v1.pdf rssi-v1.pdf
+```
+
+Markdown and SVG remain the maintained sources. Review the regenerated PDF before
+committing the snapshot with its source changes.
 
 The PDF is a reading edition. Follow named rule IDs in the Markdown or HTML
 edition for test citations. The PDF includes the open-question register as an appendix generated from the

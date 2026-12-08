@@ -372,3 +372,21 @@ revision 0.4 rules and examples, open questions, engineering mappings, figures,
 and publishing/style changes. Validation is recorded above. Earlier statements
 about unstaged or uncommitted work describe those earlier checkpoints. Generated
 HTML/PDF remain ignored. The remaining protocol decisions are still open.
+
+## Shareable PDF checkpoint (2026-12-08)
+
+Committed the consolidated investigations and design follow-up as `6eff04d69`.
+The user then requested a separate commit containing the built specification PDF
+to share with colleagues. Rebuilt revision 0.4 with `make -B pdf` using the
+existing Pandoc/Chrome renderer and copied the result to
+[protocols/rssi/spec/rssi-v1.pdf](../../../protocols/rssi/spec/rssi-v1.pdf).
+The tracked PDF is a reviewed snapshot of the maintained Markdown/SVG sources.
+Build-directory outputs remain ignored. The module and specification indexes
+link the snapshot, and the specification index explains how to refresh it.
+
+The 30-page PDF includes all 39 requirement IDs and the nine open questions in
+its appendix. Edition checks passed for chapter starts, figure/caption grouping,
+page bounds, embedded figures, and the absence of temporary-file links. All 168
+HTML links passed. The cover, glossary, and opening appendix page were visually
+reviewed. The tracked PDF matches the rebuilt output byte-for-byte. No protocol
+decisions or implementation behavior changed, and no simulation was run.

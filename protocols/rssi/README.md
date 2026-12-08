@@ -5,7 +5,8 @@ Most firmware applications should instantiate `v1/rtl/RssiCoreWrapper.vhd`
 rather than `RssiCore.vhd` directly.
 
 The [RSSI v1 specification draft](spec/rssi-v1.md) documents the wire format
-and behavioral requirements independently of any implementation. See the
+and behavioral requirements independently of any implementation. A
+[PDF reading edition](spec/rssi-v1.pdf) is available for sharing and review. See the
 [specification index](spec/README.md) for protocol review questions, and the
 [engineering notes](engineering/README.md) for implementation comparisons,
 test mappings, and recovered source references.
