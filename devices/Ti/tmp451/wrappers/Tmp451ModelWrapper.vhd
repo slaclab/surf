@@ -42,19 +42,19 @@ architecture rtl of Tmp451ModelWrapper is
 begin
 
    -- Pull-ups and open-drain master drive, normalized only on observation.
-   scl <= '0' when sclDrive = '0' else 'H';
-   sda <= '0' when sdaDrive = '0' else 'H';
+   scl      <= '0' when sclDrive = '0' else 'H';
+   sda      <= '0' when sdaDrive = '0' else 'H';
    sclSense <= to_x01(scl);
    sdaSense <= to_x01(sda);
 
    U_DUT : entity surf.Tmp451Model
       port map (
-         clk         => clk,          -- [in]
-         rst         => rst,          -- [in]
-         nack        => nack,         -- [in]
-         temperature => temperature,  -- [in]
-         scl         => scl,          -- [inout]
-         sda         => sda,          -- [inout]
-         alertL      => alertL);      -- [out]
+         clk         => clk,            -- [in]
+         rst         => rst,            -- [in]
+         nack        => nack,           -- [in]
+         temperature => temperature,    -- [in]
+         scl         => scl,            -- [inout]
+         sda         => sda,            -- [inout]
+         alertL      => alertL);        -- [out]
 
 end architecture rtl;

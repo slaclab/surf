@@ -33,17 +33,16 @@ and has no Warm TDM dependency. `ADDRESS_G` defaults to seven-bit address
 `0x10`; instantiate it again at `0x11` for a second monitor on the same bus.
 Drive `clk`, synchronous active-high `rst`, `sampleValue` and `nack`; provide
 pull-ups on the resolved open-drain `scl`/`sda` signals. `REG_INIT_C` supplies
-the PAC1954-1 power-on defaults from DS20006539A table 7-1 and register 7-37,
+the PAC1954-1 power-on defaults from DS20006539F table 7-1 and register 7-37,
 both at simulation startup and on reset. `rst` is a simulation control for
 restoring that state, not a modeled external reset pin or power-ramp sequence.
 `nack` disables address acknowledgment for fault injection.
 
-The existing modeled product ID remains `0x74`, matching
-[DS20006539A register 7-37](https://docs.rs-online.com/8b9c/A700000008496973.pdf#page=81).
-Revision F's register 7-37 is inconsistent: its bit row still encodes `0x74`,
-while its part-specific list gives `0x7B` for PAC1954-1. The model retains the
-revision-A identity; this startup fix does not resolve that silicon/revision
-ambiguity. The other nonzero defaults agree with revision F's table 7-1.
+The modeled product ID is `0x7B`, the PAC1954-1 value in the part-specific list
+of DS20006539F register 7-37 and in Microchip's
+[Linux `pac1944` driver submission](https://lkml.rescloud.iu.edu/hypermail/linux/kernel/2605.1/14603.html).
+The register's bit row still shows `0x74`, as does revision A; the model follows
+the part-specific list and driver value.
 
 The model preserves the Warm TDM subset: 1/2/3/4-byte MSB-first accesses,
 REFRESH/REFRESH_V snapshots, active/latched configuration, sample count,

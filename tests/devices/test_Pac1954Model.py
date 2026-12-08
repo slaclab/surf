@@ -39,11 +39,11 @@ async def pac_power_on_defaults(dut):
     dut.scldrive.value = dut.sdadrive.value = 1
     clock = cocotb.start_soon(Clock(dut.clk, 10, unit='ns').start())
     bus = Bus(dut)
-    # DS20006539A table 7-1 and register 7-37, PAC1954-1.
+    # DS20006539F table 7-1 and register 7-37 part-specific list, PAC1954-1.
     defaults = (
         (0x01, 2, 0x0700), (0x21, 2, 0x0700), (0x23, 2, 0x0700),
         (0x1C, 1, 0x10), (0x29, 2, 0x5540),
-        (0xFD, 1, 0x74), (0xFE, 1, 0x54), (0xFF, 1, 0x02),
+        (0xFD, 1, 0x7B), (0xFE, 1, 0x54), (0xFF, 1, 0x02),
         (0x07, 2, 0), (0x26, 3, 0),
     )
     await Timer(1, unit='us')
@@ -82,7 +82,7 @@ async def pac_contract(dut):
     await Timer(1, unit='us')
     try:
         # IDs, reset defaults and independent device selection.
-        for reg, expected in ((0xFD, 0x74), (0xFE, 0x54), (0xFF, 2)):
+        for reg, expected in ((0xFD, 0x7B), (0xFE, 0x54), (0xFF, 2)):
             assert await bus.read(0x10, reg) == expected
         assert await bus.read(0x10, 1, 2) == 0x0700
         assert await bus.read(0x10, 7, 2) == 0

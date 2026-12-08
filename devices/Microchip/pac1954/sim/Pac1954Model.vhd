@@ -52,18 +52,18 @@ architecture rtl of Pac1954Model is
       sampleCount : unsigned(31 downto 0);
    end record RegType;
 
-   -- DS20006539A table 7-1 and register 7-37: PAC1954-1 power-on defaults.
+   -- DS20006539F table 7-1 and register 7-37 part-specific list: PAC1954-1.
    constant REG_INIT_C : RegType := (
       registers   => (
-         16#01# => x"00000700",   -- CTRL
-         16#1C# => x"00000010",   -- SMBUS_SETTINGS
-         16#21# => x"00000700",   -- CTRL_ACT
-         16#23# => x"00000700",   -- CTRL_LAT
-         16#29# => x"00005540",   -- ACC_FULLNESS_LIMITS
-         16#FD# => x"00000074",   -- PRODUCT_ID
-         16#FE# => x"00000054",   -- MANUFACTURER_ID
-         16#FF# => x"00000002",   -- REVISION_ID
-         others => (others => '0')),
+         16#01#   => x"00000700",       -- CTRL
+         16#1C#   => x"00000010",       -- SMBUS_SETTINGS
+         16#21#   => x"00000700",       -- CTRL_ACT
+         16#23#   => x"00000700",       -- CTRL_LAT
+         16#29#   => x"00005540",       -- ACC_FULLNESS_LIMITS
+         16#FD#   => x"0000007B",       -- PRODUCT_ID
+         16#FE#   => x"00000054",       -- MANUFACTURER_ID
+         16#FF#   => x"00000002",       -- REVISION_ID
+         others   => (others => '0')),
       sampleTicks => 0,
       sampleCount => (others => '0'));
 
@@ -89,8 +89,7 @@ architecture rtl of Pac1954Model is
             return 4;
          when 16#26# to 16#28# | 16#38# to 16#3B# | 16#49# =>
             return 3;
-         when 1 | 7 to 16#16# | 16#1D# | 16#21# to 16#24# | 16#29# |
-              16#30# to 16#37# | 16#3C# to 16#43# =>
+         when 1 | 7 to 16#16# | 16#1D# | 16#21# to 16#24# | 16#29# | 16#30# to 16#37# | 16#3C# to 16#43# =>
             return 2;
          when others =>
             return 1;
@@ -104,8 +103,8 @@ begin
    -- Open-drain device pins; release the bus when the slave is not driving.
    pinsIn.scl <= to_x01(scl);
    pinsIn.sda <= to_x01(sda);
-   scl <= '0' when pinsOut.scloen = '0' else 'Z';
-   sda <= '0' when pinsOut.sdaoen = '0' else 'Z';
+   scl        <= '0' when pinsOut.scloen = '0' else 'Z';
+   sda        <= '0' when pinsOut.sdaoen = '0' else 'Z';
 
    -- Byte transfers leave register widths, byte ordering and side effects here.
    U_Bus : entity surf.I2cRegSlave
@@ -116,19 +115,19 @@ begin
          DATA_SIZE_G     => 1,
          ADDR_AUTO_INC_G => false)
       port map (
-         sRst      => rst,        -- [in]
-         clk       => clk,        -- [in]
-         addr      => address,    -- [out]
-         wrEn      => writeByte,  -- [out]
-         wrData    => writeData,  -- [out]
-         rdEn      => readByte,   -- [out]
-         rdData    => readData,   -- [in]
-         i2ci      => pinsIn,     -- [in]
-         i2co      => pinsOut,    -- [out]
-         enable    => enable,     -- [in]
-         addrValid => command,    -- [out]
-         txnStart  => open,       -- [out]
-         byteIndex => byteIndex);  -- [out]
+         sRst      => rst,              -- [in]
+         clk       => clk,              -- [in]
+         addr      => address,          -- [out]
+         wrEn      => writeByte,        -- [out]
+         wrData    => writeData,        -- [out]
+         rdEn      => readByte,         -- [out]
+         rdData    => readData,         -- [in]
+         i2ci      => pinsIn,           -- [in]
+         i2co      => pinsOut,          -- [out]
+         enable    => enable,           -- [in]
+         addrValid => command,          -- [out]
+         txnStart  => open,             -- [out]
+         byteIndex => byteIndex);       -- [out]
 
    -- Continuous byte selection models the device register read path.
    readout : process (all) is
@@ -152,7 +151,7 @@ begin
       registerAddress := to_integer(unsigned(address));
       byteShift       := 8*(registerBytes(registerAddress)-1-(byteIndex mod registerBytes(registerAddress)));
 
-      v.sampleTicks   := (r.sampleTicks+1) mod SAMPLE_CYCLES_C;
+      v.sampleTicks := (r.sampleTicks+1) mod SAMPLE_CYCLES_C;
       if r.sampleTicks = SAMPLE_CYCLES_C-1 then
          v.sampleCount := r.sampleCount+1;
       end if;
@@ -168,7 +167,7 @@ begin
 
       if command = '1' and (registerAddress = 0 or registerAddress = 16#1F#) then
          for i in 7 to 16#16# loop
-            v.registers(i) := x"0000" & slv(unsigned(sampleValue)+to_unsigned((i-7) mod 4,16));
+            v.registers(i) := x"0000" & slv(unsigned(sampleValue)+to_unsigned((i-7) mod 4, 16));
          end loop;
          for i in 16#17# to 16#1A# loop
             v.registers(i) := sampleValue & x"0000";
@@ -188,7 +187,7 @@ begin
          -- Alert-enable bits use the same layout as ALERT_STATUS (table 7-20).
          for i in 0 to 3 loop
             if r.registers(16#49#)(15-i) = '1' and
-                  unsigned(sampleValue) > unsigned(r.registers(16#3C#+i)(15 downto 0)) then
+               unsigned(sampleValue) > unsigned(r.registers(16#3C#+i)(15 downto 0)) then
                v.registers(16#26#)(15-i) := '1';
             end if;
          end loop;

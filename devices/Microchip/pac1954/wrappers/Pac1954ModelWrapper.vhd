@@ -41,29 +41,29 @@ architecture rtl of Pac1954ModelWrapper is
 begin
 
    -- Pull-ups and open-drain master drive, normalized only on observation.
-   scl <= '0' when sclDrive = '0' else 'H';
-   sda <= '0' when sdaDrive = '0' else 'H';
+   scl      <= '0' when sclDrive = '0' else 'H';
+   sda      <= '0' when sdaDrive = '0' else 'H';
    sclSense <= to_x01(scl);
    sdaSense <= to_x01(sda);
 
    U_Pac : entity surf.Pac1954Model
       port map (
-         clk         => clk,          -- [in]
-         rst         => rst,          -- [in]
-         nack        => nack,         -- [in]
-         sampleValue => sampleValue,  -- [in]
-         scl         => scl,          -- [inout]
-         sda         => sda);         -- [inout]
+         clk         => clk,            -- [in]
+         rst         => rst,            -- [in]
+         nack        => nack,           -- [in]
+         sampleValue => sampleValue,    -- [in]
+         scl         => scl,            -- [inout]
+         sda         => sda);           -- [inout]
 
    U_PacOther : entity surf.Pac1954Model
       generic map (
          ADDRESS_G => 16#11#)
       port map (
-         clk         => clk,          -- [in]
-         rst         => rst,          -- [in]
-         nack        => nack,         -- [in]
-         sampleValue => x"5678",      -- [in]
-         scl         => scl,          -- [inout]
-         sda         => sda);         -- [inout]
+         clk         => clk,            -- [in]
+         rst         => rst,            -- [in]
+         nack        => nack,           -- [in]
+         sampleValue => x"5678",        -- [in]
+         scl         => scl,            -- [inout]
+         sda         => sda);           -- [inout]
 
 end architecture rtl;

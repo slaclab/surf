@@ -79,7 +79,7 @@ architecture rtl of I2cRegTableTb is
    end function;
 
    function tableEnable return BooleanArray is
-      constant FULL_ENABLE_C : BooleanArray(0 to 3) := (false, false, true, true);
+      constant FULL_ENABLE_C : BooleanArray(0 to 3)                := (false, false, true, true);
       variable ret           : BooleanArray(0 to DEVICE_COUNT_G-1) := FULL_ENABLE_C(0 to DEVICE_COUNT_G-1);
    begin
       if DEVICE_COUNT_G = 1 then
@@ -89,7 +89,7 @@ architecture rtl of I2cRegTableTb is
    end function;
 
    constant DEVICE_MAP_C   : I2cAxiLiteDevArray(0 to DEVICE_COUNT_G-1) := deviceMap;
-   constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range)        := tableEnable;
+   constant REG_TABLE_EN_C : BooleanArray(DEVICE_MAP_C'range)          := tableEnable;
    constant FULL_TABLE_C : I2cAxiLiteRegTableArray(0 to 3) := (
       3      => testTable,
       others => PAC1954_REG_TABLE_C);

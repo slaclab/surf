@@ -54,14 +54,14 @@ architecture rtl of Tmp451Model is
    -- TI SBOS686A table 3: nonzero power-on defaults at their read addresses.
    constant REG_INIT_C : RegType := (
       registers       => (
-         16#04# => x"08",       -- Conversion rate
-         16#05# => x"55",       -- Local high limit (85 C)
-         16#07# => x"55",       -- Remote high limit (85 C)
-         16#19# => x"6C",       -- Remote THERM limit (108 C)
-         16#20# => x"55",       -- Local THERM limit (85 C)
-         16#21# => x"0A",       -- THERM hysteresis (10 C)
-         16#22# => x"01",       -- Consecutive ALERT
-         others => (others => '0')),
+         16#04#       => x"08",         -- Conversion rate
+         16#05#       => x"55",         -- Local high limit (85 C)
+         16#07#       => x"55",         -- Remote high limit (85 C)
+         16#19#       => x"6C",         -- Remote THERM limit (108 C)
+         16#20#       => x"55",         -- Local THERM limit (85 C)
+         16#21#       => x"0A",         -- THERM hysteresis (10 C)
+         16#22#       => x"01",         -- Consecutive ALERT
+         others       => (others => '0')),
       converted       => x"0000",
       fractionLatch   => x"0000",
       conversionTicks => 0);
@@ -86,8 +86,8 @@ begin
    -- Open-drain device pins; release the bus when the slave is not driving.
    pinsIn.scl <= to_x01(scl);
    pinsIn.sda <= to_x01(sda);
-   scl <= '0' when pinsOut.scloen = '0' else 'Z';
-   sda <= '0' when pinsOut.sdaoen = '0' else 'Z';
+   scl        <= '0' when pinsOut.scloen = '0' else 'Z';
+   sda        <= '0' when pinsOut.sdaoen = '0' else 'Z';
 
    -- Byte transfers leave register widths, byte ordering and side effects here.
    U_Bus : entity surf.I2cRegSlave
@@ -98,19 +98,19 @@ begin
          DATA_SIZE_G     => 1,
          ADDR_AUTO_INC_G => false)
       port map (
-         sRst      => rst,        -- [in]
-         clk       => clk,        -- [in]
-         addr      => address,    -- [out]
-         wrEn      => writeByte,  -- [out]
-         wrData    => writeData,  -- [out]
-         rdEn      => open,       -- [out]
-         rdData    => readData,   -- [in]
-         i2ci      => pinsIn,     -- [in]
-         i2co      => pinsOut,    -- [out]
-         enable    => enable,     -- [in]
-         addrValid => command,    -- [out]
-         txnStart  => open,       -- [out]
-         byteIndex => open);       -- [out]
+         sRst      => rst,              -- [in]
+         clk       => clk,              -- [in]
+         addr      => address,          -- [out]
+         wrEn      => writeByte,        -- [out]
+         wrData    => writeData,        -- [out]
+         rdEn      => open,             -- [out]
+         rdData    => readData,         -- [in]
+         i2ci      => pinsIn,           -- [in]
+         i2co      => pinsOut,          -- [out]
+         enable    => enable,           -- [in]
+         addrValid => command,          -- [out]
+         txnStart  => open,             -- [out]
+         byteIndex => open);            -- [out]
 
    -- The device read mux and alert pin are continuous functions of the
    -- retained register state; no additional I2C handshake cycle is introduced.

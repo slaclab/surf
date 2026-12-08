@@ -38,20 +38,20 @@ entity I2cRegSlave is
       ENDIANNESS_G         : integer range 0 to 1    := 0;   -- 0=LE, 1=BE
       BYTE_INDEX_MAX_G     : positive                := 7);  -- Payload index wraps after this value
    port (
-      sRst   : in  sl := '0';
-      aRst   : in  sl := '0';
-      clk    : in  sl;
+      sRst      : in  sl := '0';
+      aRst      : in  sl := '0';
+      clk       : in  sl;
       -- Front End Ram Interface
-      addr   : out slv((8*ADDR_SIZE_G)-1 downto 0);
-      wrEn   : out sl;
-      wrData : out slv((8*DATA_SIZE_G)-1 downto 0);
-      rdEn   : out sl;
-      rdData : in  slv((8*DATA_SIZE_G)-1 downto 0);
+      addr      : out slv((8*ADDR_SIZE_G)-1 downto 0);
+      wrEn      : out sl;
+      wrData    : out slv((8*DATA_SIZE_G)-1 downto 0);
+      rdEn      : out sl;
+      rdData    : in  slv((8*DATA_SIZE_G)-1 downto 0);
       -- I2C Signals
-      i2ci   : in  i2c_in_type;
-      i2co   : out i2c_out_type;
+      i2ci      : in  i2c_in_type;
+      i2co      : out i2c_out_type;
       -- Optional transaction control/status; appended for existing port maps.
-      enable    : in  sl := '1';  -- Address acknowledgment enable
+      enable    : in  sl := '1';        -- Address acknowledgment enable
       addrValid : out sl := '0';  -- One cycle with the completed register pointer
       txnStart  : out sl := '0';  -- One cycle on selection for either direction
 
@@ -184,8 +184,8 @@ begin
                -- This write will consist of the ram address
                v.txnStart  := '1';
                v.byteIndex := 0;
-               v.state    := ADDR_S;
-               v.addr     := (others => '0');
+               v.state     := ADDR_S;
+               v.addr      := (others => '0');
                if (ADDR_SIZE_G = 0) then
                   v.state := WRITE_DATA_S;
                end if;
@@ -193,7 +193,7 @@ begin
             elsif (i2cSlaveOut.txActive = '1') then
                v.txnStart  := '1';
                v.byteIndex := 0;
-               v.state    := READ_DATA_S;
+               v.state     := READ_DATA_S;
             end if;
 
          when ADDR_S =>
@@ -217,7 +217,7 @@ begin
          when WRITE_DATA_S =>
             if (i2cSlaveOut.rxValid = '1') then
                -- Received another byte
-               v.dataByte := '1';
+               v.dataByte                                   := '1';
                v.wrData(dataIndexVar+7 downto dataIndexVar) := i2cSlaveOut.rxData;
                v.byteCnt                                    := r.byteCnt + 1;
 --          v.i2cSlaveIn.rxAck := '1';
@@ -237,7 +237,7 @@ begin
             if (i2cSlaveOut.txAck = '1') then
                -- Byte was sent
                v.dataByte := '1';
-               v.byteCnt := r.byteCnt + 1;
+               v.byteCnt  := r.byteCnt + 1;
                if (byteCntVar = DATA_SIZE_G - 1) then
                   -- Word was sent. Increment addr to get next word, reset byteCnt
                   v.rdEn    := '1';
