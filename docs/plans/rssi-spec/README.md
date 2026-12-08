@@ -16,6 +16,11 @@ changed by this task.
 
 ## Scope and status
 
+The [2026 RSSI RTL change report](../rssi-2026-report/report.md) compares
+January 1 `main` with the December 8 release snapshot. It includes a management
+summary, component details, and the open issues and pending PRs checked for that
+report. This implementation history is separate from the protocol contract.
+
 The [2026-12-08 source and editorial review](review-2026-12-08.md) is complete.
 It confirms the core encoding and identifies behavioral completion blockers,
 implementation differences, and suggested prose/pagination improvements.
