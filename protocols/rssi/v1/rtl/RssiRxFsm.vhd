@@ -30,10 +30,13 @@
 --                       Increment txBufferAddr.
 --                       Register the received SeqN for acknowledgment.
 --
--- SYN parameters are staged until the complete header passes validation.
+-- SYN parameters are staged until all three words pass checksum and frame
+-- boundary validation. A new SOF during an incomplete SYN is held until the
+-- parser restarts at that frame.
 -- DATA may carry BUSY for the peer's receive-side flow control. Duplicate
 -- DATA is drained without buffer writes, but its validated ACK remains visible
--- through rxValidSeg_o. Application delivery uses registered RAM read data and
+-- through rxValidSeg_o. Payload bounds are checked before writes or acceptance.
+-- Application delivery uses registered RAM read data and
 -- pause flow control; connection closure cancels pending application delivery.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
@@ -400,7 +403,10 @@ begin
                v.synParam.maxSegSize := r.headerData (15 downto 0);
 
                --
-               if (v.rxF.ack = '1' and v.rxAckN /= lastAckN_i) then
+               if (r.tspSsiMaster.eof = '1' or r.tspSsiMaster.eofe = '1') then
+                  -- A SYN must continue beyond its first word.
+                  v.tspState := DROP_S;
+               elsif (v.rxF.ack = '1' and v.rxAckN /= lastAckN_i) then
                   -- Acknowledgment not valid
                   v.tspState := DROP_S;
                elsif (v.rxF.eack = '1' or v.rxF.rst = '1' or v.rxF.nul = '1' or v.rxF.busy = '1') then
@@ -484,6 +490,21 @@ begin
             if (tspSsiMaster_i.valid = '1') then
                v.chkStb       := '1';
                v.rxHeaderAddr := r.rxHeaderAddr + 1;
+
+               if (r.rxHeaderAddr < 2) then
+                  if (tspSsiMaster_i.sof = '1') then
+                     -- Do not consume a new frame as SYN continuation. Hold
+                     -- it until DROP_S returns the parser to WAIT_SOF_S.
+                     v.tspSsiSlave := SSI_SLAVE_NOTRDY_C;
+                     v.chkStb      := '0';
+                     v.tspState    := DROP_S;
+                  elsif (tspSsiMaster_i.eofe = '1') or
+                     (r.rxHeaderAddr = 0 and tspSsiMaster_i.eof = '1') then
+                     -- Word 1 cannot end the frame; no SYN word may carry EOFE.
+                     v.chkStb   := '0';
+                     v.tspState := DROP_S;
+                  end if;
+               end if;
             else
                v.chkStb       := '0';
                v.rxHeaderAddr := r.rxHeaderAddr;
@@ -563,34 +584,31 @@ begin
             -- Ready to receive further header data
             v.tspSsiSlave := SSI_SLAVE_RDY_C;
 
-            -- Write enable and segment address
+            -- Check the next zero-based address before writing or accepting EOF.
+            -- rxBufferSize_i is a word count and never exceeds the physical RAM.
+            v.segmentWe := '0';
             if (tspSsiMaster_i.valid = '1') then
                v.rxSegmentAddr := r.rxSegmentAddr + 1;
-               v.segmentWe     := not r.duplicateData;
-            else
-               v.rxSegmentAddr := r.rxSegmentAddr;
-               v.segmentWe     := '0';
-            end if;
-
-            -- Wait until receiving EOF
-            if (tspSsiMaster_i.eof = '1' and tspSsiMaster_i.valid = '1') then
-
-               if (r.duplicateData = '0') then
-                  -- Save the final keep mask and zero-based payload word address.
-                  v.windowArray(conv_integer(r.rxBufferAddr)).keep := tspSsiMaster_i.keep(RSSI_WORD_WIDTH_C-1 downto 0);
-                  v.windowArray(conv_integer(r.rxBufferAddr)).segSize := conv_integer(v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0));
-               end if;
-
-               -- Check EOF Error
-               if (tspSsiMaster_i.eofe = '0') then
-                  v.tspState := VALID_S;
-               else
+               if (v.rxSegmentAddr >= rxBufferSize_i) then
+                  -- An oversized duplicate must not validate its ACK either.
                   v.tspState := DROP_S;
+               else
+                  v.segmentWe := not r.duplicateData;
+
+                  if (tspSsiMaster_i.eof = '1') then
+                     if (r.duplicateData = '0') then
+                        -- Save the final keep mask and payload word address.
+                        v.windowArray(conv_integer(r.rxBufferAddr)).keep := tspSsiMaster_i.keep(RSSI_WORD_WIDTH_C-1 downto 0);
+                        v.windowArray(conv_integer(r.rxBufferAddr)).segSize := conv_integer(v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0));
+                     end if;
+
+                     if (tspSsiMaster_i.eofe = '0') then
+                        v.tspState := VALID_S;
+                     else
+                        v.tspState := DROP_S;
+                     end if;
+                  end if;
                end if;
-            elsif (r.tspSsiSlave.ready = '1' and r.rxSegmentAddr > rxBufferSize_i) then
-               v.tspState := DROP_S;
-            elsif (r.tspSsiSlave.ready = '1' and r.rxSegmentAddr(SEGMENT_ADDR_SIZE_G) = '1') then
-               v.tspState := DROP_S;
             end if;
          ----------------------------------------------------------------------
          when VALID_S =>

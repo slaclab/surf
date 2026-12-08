@@ -22,10 +22,17 @@
 #   ACK, DATA, NULL, RST, and SYN headers plus payload words where applicable.
 #   Tests vary checksum validity, unsupported flag combinations, SYN length,
 #   payload continuation, sequence numbers, and duplicate/out-of-order DATA.
+#   Real-checksum cases split/truncate SYN frames, inject continuation SOF or
+#   EOFE on each word, and follow immediately with a valid SYN and DATA.
+#   Payload bounds cover 1/3/4-word negotiated limits in a four-word RAM,
+#   exact-limit partial final TKEEP, and one/two excess words on new/duplicate DATA.
 # - Checks: Valid in-order DATA must pulse `rxValidSeg_o`, update visible
 #   sequence/ack/flag fields, and deliver exactly the expected application
 #   frame, including DATA+BUSY. Duplicates validate their ACK without RAM
 #   writes or a second delivery. Invalid headers and out-of-order DATA drop.
+#   Malformed SYNs never publish parameters or initialize sequence state;
+#   recovery preserves the following frame. Oversized DATA neither validates
+#   its ACK nor writes beyond the negotiated bound, and valid retry recovers.
 #   Closure while paused cancels old delivery, and states match PyRogue. With
 #   `HEADER_CHKSUM_EN_G=false`, `chksumOk_i` is ignored while the checksum
 #   valid pulse still supplies timing.
@@ -43,7 +50,7 @@ import cocotb
 import pytest
 from cocotb.triggers import Timer
 
-from tests.common.regression_utils import cocotb_filtered_env, run_surf_vhdl_test
+from tests.common.regression_utils import cocotb_filtered_env, run_surf_vhdl_test, sample_after_tpd
 from tests.protocols.rssi.rssi_test_utils import (
     RssiParams,
     RSSI_FLAG_BUSY,
@@ -814,6 +821,123 @@ async def malformed_syn_then_valid_syn_real_checksum_wire_test(dut):
         await monitor
 
 
+async def capture_rx_activity(tb, fields, *, cycles=96):
+    """Capture a finite receive interval, including one-cycle status/write strobes."""
+    samples = []
+    for _ in range(cycles):
+        await sample_after_tpd(tb.clk, propagation_time=2)
+        samples.append({name: int(getattr(tb.dut, name).value) for name in fields})
+    return samples
+
+
+@cocotb.test(timeout_time=20, timeout_unit="us")
+@cocotb.parametrize(boundary=[
+    "split1", "split2", "truncate1", "truncate2", "restart1", "restart2",
+    "sof1", "sof2", "eofe0", "eofe1", "eofe2",
+])
+async def syn_boundary_rejects_and_preserves_next_frame_wire_test(dut, boundary):
+    tb = await TB.create(dut, connected=False)
+    bad = RssiParams(connection_id=0xBAD12345, timeout_unit=3, max_outofseq=2)
+    words = stream_words_from_header(build_syn_header(sequence=0x20, acknowledge=0, params=bad))
+    beats = [SsiBeat(data=word, keep=0xFF, sof=int(i == 0), last=int(i == 2))
+             for i, word in enumerate(words)]
+    index = int(boundary[-1])
+    if boundary.startswith("split"):
+        # Same checksum-valid bytes, illegally divided across two SSI frames.
+        beats[index - 1].last = 1
+        beats[index].sof = 1
+    elif boundary.startswith("truncate"):
+        beats = beats[:index]
+        beats[-1].last = 1
+    elif boundary.startswith("restart"):
+        # Missing EOF: a new SOF must restart parsing without being swallowed.
+        beats = beats[:index]
+    elif boundary.startswith("sof"):
+        beats[index].sof = 1
+    else:
+        beats[index].eofe = 1
+
+    good = RssiParams(connection_id=0x1234ABCD, timeout_unit=4, max_outofseq=1)
+    words = stream_words_from_header(build_syn_header(sequence=0x40, acknowledge=0, params=good))
+    beats += [SsiBeat(data=word, keep=0xFF, sof=int(i == 0), last=int(i == 2))
+              for i, word in enumerate(words)]
+    parameter_fields = ("paramConnId_o", "paramTimeoutUnit_o", "paramMaxOutofseq_o")
+    initial = tuple(int(getattr(dut, name).value) for name in parameter_fields)
+    expected = (good.connection_id, good.timeout_unit, good.max_outofseq)
+    monitor = cocotb.start_soon(capture_rx_activity(tb, (
+        "rxValidSeg_o", "rxDropSeg_o", "rxSeqN_o", "rxLastSeqN_o", "payloadWrite_o",
+        *parameter_fields)))
+    await send_contiguous_frame(tb.source, beats, clk=tb.clk)
+    samples = await monitor
+    valid = [s for s in samples if s["rxValidSeg_o"]]
+    assert [s["rxSeqN_o"] for s in valid] == [0x40], f"{boundary}: accepted malformed/lost valid SYN"
+    assert any(s["rxDropSeg_o"] for s in samples), f"{boundary}: no malformed-SYN drop"
+    assert all(tuple(s[name] for name in parameter_fields) in (initial, expected) for s in samples)
+    assert all(s["rxLastSeqN_o"] in (0, 0x40) for s in samples), "Malformed SYN initialized sequence"
+    assert not any(s["payloadWrite_o"] for s in samples)
+    assert tuple(int(getattr(dut, name).value) for name in parameter_fields) == expected
+
+    # Recovery must initialize the window from the good SYN, then deliver DATA.
+    dut.connActive_i.value = 1
+    await tb.cycle(4)
+    word = stream_words_from_header(build_data_header(sequence=0x41, acknowledge=0))[0]
+    await send_contiguous_frame(tb.source, [
+        SsiBeat(data=word, keep=0xFF, sof=1, last=0),
+        SsiBeat(data=0xCAFE1234, keep=0x0F, last=1),
+    ], clk=tb.clk)
+    await tb.wait_status_pulse("rxValidSeg_o")
+    await recv_frame_and_check(
+        tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+        fields=("data", "keep", "last", "sof", "eofe"),
+        expected=[(0xCAFE1234, 0x0F, 1, 1, 0)])
+    await tb.expect_no_app_output()
+
+
+@cocotb.test(timeout_time=20, timeout_unit="us")
+@cocotb.parametrize(buffer_words=[1, 3, 4], duplicate=[False, True], excess=[1, 2])
+async def oversized_payload_rejects_before_write_or_ack_wire_test(dut, buffer_words, duplicate, excess):
+    tb = await TB.create(dut)
+    dut.rxBufferSize_i.value = buffer_words
+    header = stream_words_from_header(build_data_header(sequence=1, acknowledge=0))[0]
+    await send_contiguous_frame(tb.source, [
+        SsiBeat(data=header, keep=0xFF, sof=1, last=0),
+        SsiBeat(data=0x11223344, keep=0xFF, last=1),
+    ], clk=tb.clk)
+    await tb.wait_status_pulse("rxValidSeg_o")
+    await tb.cycle(8)
+
+    # Keep the first payload unread to check that a duplicate cannot corrupt it.
+    header = stream_words_from_header(build_data_header(sequence=1 if duplicate else 2, acknowledge=1))[0]
+    count = buffer_words + excess
+    beats = [SsiBeat(data=header, keep=0xFF, sof=1, last=0)]
+    beats += [SsiBeat(data=0xBAD00000 + i, keep=0xFF, last=int(i == count - 1))
+              for i in range(count)]
+    monitor = cocotb.start_soon(capture_rx_activity(tb, ("rxValidSeg_o", "rxDropSeg_o", "payloadWrite_o")))
+    await send_contiguous_frame(tb.source, beats, clk=tb.clk)
+    samples = await monitor
+    assert not any(s["rxValidSeg_o"] for s in samples), "Oversized DATA validated its ACK"
+    assert any(s["rxDropSeg_o"] for s in samples), "Oversized DATA was not dropped"
+    writes = sum(s["payloadWrite_o"] for s in samples)
+    assert writes == (0 if duplicate else buffer_words), f"Out-of-range payload write: {writes}"
+    await recv_frame_and_check(
+        tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+        fields=("data", "keep", "last", "sof", "eofe"),
+        expected=[(0x11223344, 0xFF, 1, 1, 0)])
+    await tb.expect_no_app_output()
+
+    # The next in-order sequence still fits exactly, including a partial tail.
+    header = stream_words_from_header(build_data_header(sequence=2, acknowledge=1))[0]
+    payload = [SsiBeat(data=0xCAFE0000 + i, keep=0x0F if i == buffer_words - 1 else 0xFF,
+                       last=int(i == buffer_words - 1)) for i in range(buffer_words)]
+    await send_contiguous_frame(tb.source, [SsiBeat(data=header, keep=0xFF, sof=1, last=0), *payload], clk=tb.clk)
+    await tb.wait_status_pulse("rxValidSeg_o")
+    await recv_frame_and_check(
+        tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+        fields=("data", "keep", "last", "sof", "eofe"),
+        expected=[(b.data, b.keep, b.last, int(i == 0), 0) for i, b in enumerate(payload)])
+    await tb.expect_no_app_output()
+
+
 PARAMETER_SWEEP = [pytest.param({}, id="small_window")]
 
 
@@ -846,5 +970,5 @@ def test_RssiRxFsm_real_checksum():
         test_file=__file__,
         toplevel="surf.rssirxfsmwrapper",
         parameters=parameters,
-        extra_env=cocotb_filtered_env(parameters, "_wire_test$"),
+        extra_env=cocotb_filtered_env(parameters, "_wire_test(?:/.*)?$"),
     )

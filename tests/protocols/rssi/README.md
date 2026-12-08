@@ -70,6 +70,27 @@ headers, bad checksums, and out-of-order frames do not leak application payload.
 Recovery cases should then send valid traffic and prove that the endpoint makes
 forward progress without duplicate delivery.
 
+## RX Frame Boundaries And Payload Limits
+
+The real-checksum cases in `test_RssiRxFsm.py` reject split and truncated SYNs,
+unexpected continuation SOF, and EOFE on each SYN word. They immediately send
+a valid SYN and DATA to check recovery without losing the next frame. Invalid
+SYNs must not publish parameters, initialize sequence state, or write payload.
+
+DATA limit cases use negotiated sizes of one, three and four words in a
+four-word RAM. New and duplicate DATA with one or two excess words must drop
+without validating an ACK; no write may exceed the negotiated limit. The
+tests retain unread valid DATA during the malformed segment, then verify its
+contents and retry with an exact-limit payload and partial final `TKEEP`.
+The injected-checksum and checksum-disabled scenarios remain separate from
+these wire-format cases. Run the leaf and core integration checks with:
+
+```bash
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiRxFsm.py \
+    tests/protocols/rssi/test_RssiCoreRx.py
+```
+
 ## Keepalive Compatibility Regression
 
 The [implementation compatibility contract](../../../protocols/rssi/README.md#keepalive-compatibility-contract)
