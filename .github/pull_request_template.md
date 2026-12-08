@@ -8,4 +8,4 @@
 <!-- Optional. Include only context needed for review, such as compatibility concerns or significant design decisions. Call out relevant tests NOT run, why, and what remains unverified, plus any unresolved failures or known limitations. Relevant tests are expected to have been run before review; omit routine validation/testing sections, passing-test lists, and command transcripts unless requested. Delete this section if unused. -->
 
 ### Related
-<!-- Optional. Link to related GitHub issues and pull requests. Use "Closes #123" only when this PR fully resolves the issue; use "Related to #123" for partial work or context. Delete this section if unused. -->
+<!-- Optional. Link to related GitHub issues and pull requests. Use "Closes #NNN" only when this PR fully resolves the issue; use "Related to #NNN" for partial work or context. PRs into pre-release do not auto-close issues, so close the issue manually once the fix is merged. Delete this section if unused. -->
