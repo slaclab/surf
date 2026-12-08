@@ -16,10 +16,12 @@ changed by this task.
 
 ## Scope and status
 
-The [2026 RSSI RTL change report](../rssi-2026-report/report.md) compares
-January 1 `main` with the December 8 release snapshot. It includes a management
-summary, component details, and the open issues and pending PRs checked for that
-report. This implementation history is separate from the protocol contract.
+The [2026 RSSI change report: SURF RTL and Rogue](../rssi-2026-report/report.md)
+compares each repository's January 1 `main` with its December 8 release snapshot.
+It includes a management summary, component details, pending fixes, and the
+connections between endpoint changes. The SURF issue inventory and Rogue PR
+review have the scope stated in the report. This implementation history is
+separate from the protocol contract.
 
 The [2026-12-08 source and editorial review](review-2026-12-08.md) is complete.
 It confirms the core encoding and identifies behavioral completion blockers,

@@ -1,25 +1,26 @@
-# RSSI RTL changes since January 1, 2026
+# RSSI changes since January 1, 2026: SURF RTL and Rogue
 
 ## Executive summary
 
-**RSSI has gained targeted reliability fixes and a repeatable regression foundation during 2026.** The existing RSSI wire format, public RTL interfaces, and register layout are preserved.
+**RSSI has gained targeted reliability fixes and repeatable regression coverage in both SURF RTL and Rogue during 2026.** SURF changes concentrate on negotiation, transmit ordering, and flow control. Rogue changes concentrate on ACK validation, thread/object lifetime, Python frame ownership, and startup/shutdown. The existing wire format is preserved; SURF's public RTL interfaces and register layout are unchanged.
 
-**Delivered on current `main`, compared with January 1:**
+**Delivered on each repository's `main`, compared with January 1:**
 
-- **Safer connection setup:** invalid peer proposals are handled more defensively, and retry counters stay within their bounds.
-- **More reliable transmit behavior:** keepalives preserve ordering around outstanding data, and checksum-error injection targets the checksum field accurately.
-- **Improved flow control:** small segment buffers use valid FIFO thresholds, receive backpressure is advertised correctly, and a busy receiver continues sending periodic BUSY acknowledgments.
-- **Repeatable verification:** new regression infrastructure makes previously difficult corner cases reproducible. [Regression foundation #1453](https://github.com/slaclab/surf/pull/1453).
+- **SURF connection and transmit handling:** invalid peer proposals are handled more defensively, retry counters stay within bounds, NULL keepalives wait behind outstanding traffic, and checksum-error injection targets the checksum field accurately.
+- **SURF flow control:** small segment buffers use valid FIFO thresholds, receive backpressure is advertised correctly, and a busy receiver continues sending periodic BUSY acknowledgments.
+- **Rogue ACK and lifecycle handling:** out-of-window ACKs no longer discard outstanding retransmission entries; endpoint teardown releases objects and worker threads; startup and stop/restart paths are corrected. [Rogue ACK fix #1457](https://github.com/slaclab/rogue/pull/1457), [lifetime fix #1447](https://github.com/slaclab/rogue/pull/1447).
+- **Repeatable verification:** new tests exercise protocol boundaries, payload transfer, frame ownership, and cleanup. SURF's wire-peer tests and Rogue's software-loopback tests remain separate from production Rogue-to-RTL qualification. [SURF foundation #1453](https://github.com/slaclab/surf/pull/1453), [Rogue loopback tests](https://github.com/slaclab/rogue/blob/7d472a45f8cbbec1c08d61b2cb34ae2648abacf4/tests/integration/test_rssi_loopback.py).
 
-**An important correction during the year:**
+**Corrections and regressions during the year:**
 
-- An August monitor change incorrectly stopped treating valid ACK traffic as proof that the peer was alive, potentially disconnecting healthy server-to-client streams.
-- The correction reached `main` in October, restoring the January baseline's ACK/BUSY keepalive compatibility while retaining periodic BUSY acknowledgments. This demonstrated why leaf-level tests need integration and interoperability checks. [Keepalive correction #1489](https://github.com/slaclab/surf/pull/1489).
+- **SURF keepalive compatibility:** an August monitor change incorrectly excluded ACK traffic from server liveness. The October correction restored the January baseline's behavior while retaining periodic BUSY ACKs. [SURF #1489](https://github.com/slaclab/surf/pull/1489).
+- **Rogue Python interaction:** protecting Python-owned frame destruction fixed interpreter crashes, but unconditional GIL acquisition can stall ACKs and keepalives behind other Python activity. The narrower GIL fix remains pending. [Rogue #1300](https://github.com/slaclab/rogue/pull/1300), [Rogue #1558](https://github.com/slaclab/rogue/pull/1558).
 
 **Work still outside released `main`:**
 
-- **Receive correctness:** validation and payload-memory timing fixes remain in open [RX PR #1456](https://github.com/slaclab/surf/pull/1456).
-- **Full-duplex stability:** the stale-ACK fix has merged into `pre-release` and awaits the v2.79.0 release PR before reaching `main`. [Fix #1543](https://github.com/slaclab/surf/pull/1543), [release PR #1551](https://github.com/slaclab/surf/pull/1551).
+- **SURF receive correctness:** validation and payload-memory timing fixes remain in open [SURF #1456](https://github.com/slaclab/surf/pull/1456).
+- **Full-duplex stability across endpoints:** SURF's stale-ACK fix awaits release, while Rogue's send-ordering fix remains open. These address complementary receive and transmit failure modes. [SURF #1543](https://github.com/slaclab/surf/pull/1543), [SURF release #1551](https://github.com/slaclab/surf/pull/1551), [Rogue #1559](https://github.com/slaclab/rogue/pull/1559).
+- **Rogue server handshake:** correcting the server's initial SYN acknowledgment remains pending. [Rogue #1560](https://github.com/slaclab/rogue/pull/1560).
 - **Open reliability and verification gaps:** prolonged-BUSY keepalive starvation, malformed receive frames, and automated production Rogue-to-RTL interoperability coverage remain outstanding.
 
 **Evidence limits:** this review establishes source changes and release status. General throughput improvement, lower FPGA resource use, and complete hardware/interoperability qualification have not been established.
@@ -30,14 +31,20 @@ Status was checked on **December 8, 2026**. The comparison uses committed snapsh
 
 | Snapshot | Exact revision | Release / date |
 | --- | --- | --- |
-| `main` at the start of January 1, 2026 | [`fc56630d4caedd8ecd16bd11ed3287ab5406aca7`](https://github.com/slaclab/surf/commit/fc56630d4caedd8ecd16bd11ed3287ab5406aca7) | v2.66.0; November 18, 2025 |
-| Current GitHub `main` | [`6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc`](https://github.com/slaclab/surf/commit/6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc) | v2.78.0; November 9, 2026 |
+| SURF `main` at the start of January 1, 2026 | [`fc56630d4caedd8ecd16bd11ed3287ab5406aca7`](https://github.com/slaclab/surf/commit/fc56630d4caedd8ecd16bd11ed3287ab5406aca7) | v2.66.0; November 18, 2025 |
+| SURF current GitHub `main` | [`6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc`](https://github.com/slaclab/surf/commit/6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc) | v2.78.0; November 9, 2026 |
+| Rogue `main` at the start of January 1, 2026 | [`0e675adc5402334008b1268ed2a55f15650521bd`](https://github.com/slaclab/rogue/commit/0e675adc5402334008b1268ed2a55f15650521bd) | v6.8.0; December 9, 2025 |
+| Rogue current GitHub `main` | [`7d472a45f8cbbec1c08d61b2cb34ae2648abacf4`](https://github.com/slaclab/rogue/commit/7d472a45f8cbbec1c08d61b2cb34ae2648abacf4) | v6.17.0; November 10, 2026 |
 
-The baseline is the last first-parent `main` commit before January 1 at 00:00 Pacific. Current `main` was verified through GitHub's branch API and matches local `origin/main`.
+Each baseline is the last first-parent `main` commit before January 1 at 00:00 Pacific. Both current `main` revisions were verified through GitHub's branch API and match their local `origin/main`. Rogue's `pre-release` also pointed to its current `main` when checked. PR and issue entries retain the revisions observed during their respective December 8 audits.
 
-Primary scope is production RTL under `protocols/rssi/v1/rtl`. Seven of its eleven files changed: four contain functional or implementation changes; three contain comment corrections only. No production RSSI RTL files were added or removed. Simulation wrappers and tests are discussed as evidence, while the shared depacketizer is called out separately because it affects an RSSI application path. [Complete snapshot comparison](https://github.com/slaclab/surf/compare/fc56630d4caedd8ecd16bd11ed3287ab5406aca7...6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc).
+SURF scope is production RTL under `protocols/rssi/v1/rtl`. Seven of its eleven files changed: four contain functional or implementation changes; three contain comment corrections only. No production RSSI RTL files were added or removed. Simulation wrappers and tests are discussed as evidence, while the shared depacketizer is called out separately because it affects an RSSI application path. [SURF snapshot comparison](https://github.com/slaclab/surf/compare/fc56630d4caedd8ecd16bd11ed3287ab5406aca7...6b787eea6a52ae4f9ff381e7a6562f1e9fc9dffc).
 
-## 2. Component overview: changes already on `main`
+Rogue scope is the C++ RSSI implementation and public headers, plus the `UdpRssiPack` Python wrapper. A related SRP backpressure fix is identified separately. The review does not attempt a complete inventory of changes in every shared transport or utility. [Rogue snapshot comparison](https://github.com/slaclab/rogue/compare/0e675adc5402334008b1268ed2a55f15650521bd...7d472a45f8cbbec1c08d61b2cb34ae2648abacf4).
+
+Sections 2–6 cover SURF; section 7 covers Rogue; section 8 connects the endpoint findings; section 9 records release chronology and audit evidence. Unqualified issue/PR numbers within the SURF sections refer to `slaclab/surf`; Rogue references are explicitly labeled.
+
+## 2. SURF component overview: changes already on `main`
 
 | Component | Change from January baseline | Operational significance |
 | --- | --- | --- |
@@ -51,7 +58,7 @@ Primary scope is production RTL under `protocols/rssi/v1/rtl`. Seven of its elev
 
 The sections below provide the implementation details and source references for this overview.
 
-## 3. Detailed changes already on `main`
+## 3. Detailed SURF changes already on `main`
 
 ### 3.1 Connection setup and negotiation
 
@@ -101,7 +108,7 @@ PR #1492 corrected `AxiStreamDepacketizer2` cleanup of unfinished application fr
 
 The PR records focused simulation and limited hardware evidence, with the complete RSSI-to-SRP reconnect path and later cleanup refinements not fully hardware-qualified. Two additional depacketizer issues remain open below.
 
-## 4. What the regression work established
+## 4. What the SURF regression work established
 
 The regression foundation was authored in July, merged into `pre-release` on July 8, and first reached `main` with v2.73.0 on August 24. It added Python wire-format/checksum helpers, nine simulation wrappers, and leaf/core/application-wrapper tests. The initial default run exercised checksum and header encoding; broader characterization was gated while RTL fixes were prepared. The foundation itself did not modify production RSSI RTL. [PR #1453](https://github.com/slaclab/surf/pull/1453), [foundation commit](https://github.com/slaclab/surf/commit/93567d65c).
 
@@ -115,9 +122,9 @@ There are three material limits to that evidence:
 
 No simulations or synthesis were rerun for this report. Validation results cited here are historical results recorded in the linked PRs and repository documentation.
 
-## 5. Open PRs and changes awaiting `main`
+## 5. SURF open PRs and changes awaiting `main`
 
-All 24 currently open SURF PRs were checked by changed-file list. Two contain direct RSSI production RTL changes.
+All 24 open SURF PRs at the original audit were checked by changed-file list. Two contained direct RSSI production RTL changes. The documentation PR carrying this report was created afterward and is outside that RTL inventory.
 
 ### PR #1456 — receive filtering and payload timing
 
@@ -148,7 +155,7 @@ Issue #1542 reports hardware improvement with the SURF fix and associated Rogue 
 
 PR #1458, proposing AXI-Lite parameter clamping and capability readback, is closed **without merging**. The earlier combined regression/fix PR #1427 is also closed without merging. Their descriptions include proposals that differ from the final split fixes, including the superseded DATA/NULL-only liveness interpretation. This report uses the actual snapshot diff and current PR patches instead of treating those descriptions as delivered scope. [PR #1458](https://github.com/slaclab/surf/pull/1458), [PR #1427](https://github.com/slaclab/surf/pull/1427).
 
-## 6. Current open issues
+## 6. SURF open issues at the audit snapshot
 
 ### RSSI-specific issues
 
@@ -169,7 +176,65 @@ PR #1458, proposing AXI-Lite parameter clamping and capability readback, is clos
 
 These tables cover RSSI-specific findings and the directly related depacketizer follow-ups. They are not an audit of every open Ethernet, FIFO, or shared-library issue that could affect an RSSI-based system.
 
-## 7. Release chronology and source audit
+## 7. Rogue software changes
+
+### 7.1 Changes delivered on `main`
+
+| Area | Change from the January baseline | First release |
+| --- | --- | --- |
+| Startup and negotiated buffers | `UdpRssiPack` defers server UDP receive-buffer programming until RSSI opens, replacing a fixed delay. The server waits in a background helper so startup does not block another endpoint in the same Root. Client startup retains its optional synchronous wait. [Rogue #1135](https://github.com/slaclab/rogue/pull/1135) | v6.8.5 |
+| Shared flags and counters | Controller counters, local/remote BUSY flags, and worker-enable flags become atomic. Worker pointers receive safe initial values. These are specific race and initialization fixes, not a complete controller concurrency redesign. [Controller change](https://github.com/slaclab/rogue/commit/b1a669c96), [worker change](https://github.com/slaclab/rogue/commit/ae33ab190) | v6.12.0 |
+| Python frame ownership | Retransmission-header and reset-queue cleanup releases Python-owned frames under the GIL. This prevents interpreter aborts when a transport thread destroys frames carrying Python reference-counting callbacks. Headers are moved out of the TX lock before acquiring the GIL. [Rogue #1300](https://github.com/slaclab/rogue/pull/1300) | v6.16.0 |
+| Full shutdown | `UdpRssiPack._stop()` stops UDP after RSSI. The associated UDP correction waits for shared ownership before allocating receive frames and uses bounded receive waits so shutdown does not depend on another datagram arriving. [Delivered commit](https://github.com/slaclab/rogue/commit/0abee3078) | v6.16.0 |
+| User stop/restart | The exposed `stop` command stops only RSSI, leaving UDP available for a subsequent `start`. Full Root shutdown still closes both layers. This corrects the restart regression caused by routing the command through full shutdown. [Rogue #1397](https://github.com/slaclab/rogue/pull/1397) | v6.17.0 |
+| Object and worker lifetime | Weak endpoint-to-controller references break ownership cycles. Client/server destruction explicitly stops the application queue and joins its worker. Orphaned endpoints no longer dereference a released controller. [Rogue #1447](https://github.com/slaclab/rogue/pull/1447) | v6.17.0 |
+| ACK-window validation | Incoming ACKs must refer to the outstanding transmit window, using modulo-256 distances under the TX lock. Stale/out-of-window ACKs and ACKs for the next, unsent sequence no longer discard outstanding retransmission entries. [Rogue #1457](https://github.com/slaclab/rogue/pull/1457) | v6.17.0 |
+
+The lifecycle change adds an idempotent `Application::stop()` that performs terminal worker shutdown. This is distinct from the restartable RSSI control exposed by `UdpRssiPack`. Smaller v6.17.0 fixes correct swapped values in the buffer-too-small error and replace the wrapper's constructor `super` call so subclasses do not recurse. [Rogue #1447](https://github.com/slaclab/rogue/pull/1447), [Rogue #1421](https://github.com/slaclab/rogue/pull/1421), [subclass correction](https://github.com/slaclab/rogue/commit/17c7646da).
+
+Documentation and logging were also substantially revised. The wire-header codec implementation, `Header.cpp`, is unchanged between the two snapshots. The delivered changes do not constitute a new RSSI packet format.
+
+### 7.2 Related SRP fix affecting RSSI backpressure
+
+Rogue PR #1302, delivered in v6.16.0, allows earlier SRPv0/SRPv3 responses to complete while a later request is blocked in transmission. Previously, the synchronous send retained a transaction lock that response processing could need. In a PacketizerV2/RSSI stack, the resulting response-worker stall could fill queues, block the RSSI application consumer, assert BUSY, and stop ACK progress. Releasing the transaction lock before sending breaks that dependency. [Rogue #1302](https://github.com/slaclab/rogue/pull/1302).
+
+This is a host-side SRP correction with RSSI consequences. It should not be attributed to an RSSI state-machine change or treated as proof that all full-duplex stalls are resolved.
+
+### 7.3 Open Rogue PRs
+
+These changes were open and unmerged when inspected. They are absent from both the checked Rogue `main` and `pre-release` snapshots.
+
+| PR | Proposed behavior | Significance and evidence limits |
+| --- | --- | --- |
+| [Rogue #1558 — conditional GIL acquisition](https://github.com/slaclab/rogue/pull/1558) | Acquire the GIL during retransmission-header cleanup only when a header owns a Python-backed frame. | The v6.16.0 safety fix currently waits for the GIL on every transmit and ACK cleanup, including native C++ traffic. Other Python activity can therefore delay ACKs/NULLs until the FPGA times out. The PR reports a regression and KCU105 hardware reproduction/correction. Reset-state queue draining still takes the GIL. |
+| [Rogue #1559 — transmit ordering](https://github.com/slaclab/rogue/pull/1559) | Serialize header assignment and transport submission using a separate `txSendMtx_`, including retransmissions. Release `txMtx_` before calling the transport so immediate ACK callbacks and ACK processing remain possible. | Prevents a later-stamped frame from overtaking an earlier one and placing backward ACK numbers on the wire. The patch also avoids waiting for the send lock when a retransmission scan finds nothing due. It has native send-order and immediate-ACK regression coverage; it remains unmerged. |
+| [Rogue #1560 — server SYN acknowledgment](https://github.com/slaclab/rogue/pull/1560) | Initialize `ackSeqRx_` from the received client SYN before sending SYN-ACK. | Corrects the initial SYN-ACK and early NULL/ACK frames acknowledging zero until application delivery updates the frontier. Applies when Rogue is the server, rather than the common Rogue-client/FPGA-server pairing. A fake-client native regression is reported. |
+| [Rogue #1613 — retry-period units](https://github.com/slaclab/rogue/pull/1613) | Correct `LocTryPeriod` API comments from microseconds to milliseconds. | Documentation only; no timer behavior change. |
+
+The inspected production patches are pinned by PR heads: #1558 `bdd4357d033a596e0f583a78675df23073c1c953`, #1559 `d33e9708cd6a0d0a6a37b5f6bf1b8cbb527bc701`, and #1560 `b1fb95639f6695b56b432c3233b290426962c78c`. The send-ordering description above follows the actual patch, rather than its older title suggesting that `txMtx_` stays held across the send.
+
+### 7.4 Regression evidence and excluded proposals
+
+Delivered tests cover Rogue-to-Rogue UDP handshake and transfer, clean-path retransmission counts, shutdown, object/thread release, Python-owned retransmission frames, ACK-window boundaries, wrapper lifecycle, and error diagnostics. The new ACK tests require outstanding frames to remain retransmittable after a stale or unsent ACK, then accept a valid partial/cumulative acknowledgment. These are software tests; the loopback suite is skipped on macOS because of timing sensitivity. [Loopback suite](https://github.com/slaclab/rogue/blob/7d472a45f8cbbec1c08d61b2cb34ae2648abacf4/tests/integration/test_rssi_loopback.py), [ACK-window suite](https://github.com/slaclab/rogue/blob/7d472a45f8cbbec1c08d61b2cb34ae2648abacf4/tests/cpp/protocols/rssi/test_ack_window.cpp), [Python-frame regression](https://github.com/slaclab/rogue/blob/7d472a45f8cbbec1c08d61b2cb34ae2648abacf4/tests/integration/test_rssi_python_frame_release.py).
+
+Three historical proposals were closed without merging and must not be counted as delivered: [Rogue #1155](https://github.com/slaclab/rogue/pull/1155) on segment sizing, [Rogue #1204](https://github.com/slaclab/rogue/pull/1204) on broader application/controller concurrency and lifecycle, and [Rogue #1246](https://github.com/slaclab/rogue/pull/1246) on peer-parameter clamping. In particular, current Rogue handshake code still adopts peer parameters directly; the SURF connection-validation improvement does not imply equivalent software clamping. Likewise, the limited atomic-field changes do not imply that the broader concurrency proposal was delivered.
+
+No Rogue tests or hardware experiments were rerun for this report. Test and hardware outcomes are attributed to their source PRs. This Rogue review identifies relevant pending PRs, but is not an exhaustive audit of all open Rogue issues.
+
+## 8. How the endpoint changes fit together
+
+| System concern | SURF contribution | Rogue contribution |
+| --- | --- | --- |
+| Backward or stale ACKs | Pending release of #1543 makes the FPGA TX acknowledgment walk tolerate stale/reordered ACKs safely. | Released #1457 protects Rogue's own outstanding window. Pending #1559 prevents send-side reordering that can produce backward ACKs. These protect different paths. |
+| Healthy traffic followed by NULL timeout | Delivered #1489 restores liveness refresh from accepted ACK/BUSY traffic. | Pending #1558 prevents unrelated Python GIL ownership from stalling native RSSI ACK/NULL traffic. Correct RTL liveness rules cannot compensate for traffic that software fails to send. |
+| Backpressure and stalled progress | Delivered FIFO/BUSY fixes advertise receiver pressure correctly; prolonged-BUSY issue #1580 remains open for the RTL endpoint pair. | Delivered SRP #1302 removes one host-side lock dependency that can block response consumption and propagate BUSY. It does not establish the behavior of every BUSY/keepalive combination. |
+| Verification confidence | Production RTL is exercised with Python wire peers and RTL endpoint pairs. | Production software has loopback and focused native regressions. SURF issue #1490 still tracks automated qualification of the actual Rogue-to-RTL pairing. |
+
+These connections explain why reported full-duplex improvements may depend on several fixes. Combined-system observations should not be assigned wholly to one RTL or software patch. The distinct failure mechanisms and pending release states should remain visible when selecting a firmware/software pairing for acceptance testing. [SURF full-duplex investigation](https://github.com/slaclab/surf/issues/1542), [interoperability follow-up](https://github.com/slaclab/surf/issues/1490).
+
+## 9. Release chronology and source audit
+
+### SURF releases
 
 Dates below identify when changes reached `main`, which can be later than their development commit or merge into `pre-release`.
 
@@ -183,8 +248,20 @@ Dates below identify when changes reached `main`, which can be later than their 
 | v2.77.0 / v2.78.0 — November 2 / November 9 | No further changes to production RSSI RTL under `protocols/rssi/v1/rtl`. |
 | v2.79.0 — pending | Current release PR would deliver the stale-ACK TX fix. The open RX PR is not yet included. |
 
-Release ancestry was checked locally against the first-parent `main` history and tags. Source changes were inspected both as the complete baseline-to-main diff and as individual commits. Key production commits are [connection `16b6fd127`](https://github.com/slaclab/surf/commit/16b6fd127), [monitor `34f78ff61`](https://github.com/slaclab/surf/commit/34f78ff61), [TX `3e65a780d`](https://github.com/slaclab/surf/commit/3e65a780d), [FIFO threshold `304d5b49a`](https://github.com/slaclab/surf/commit/304d5b49a), [keepalive restoration `6b6771a9f`](https://github.com/slaclab/surf/commit/6b6771a9f), [BUSY source `0450eda88`](https://github.com/slaclab/surf/commit/0450eda88), and [BUSY reset qualification `ec5e882bc`](https://github.com/slaclab/surf/commit/ec5e882bc).
+### Rogue releases
 
-The raw production-RSSI diff is seven files, 238 inserted lines and 204 deleted lines; that includes formatting, comments, and removal of duplicated RAM instantiation code. These figures are an audit aid, not a measure of reliability improvement.
+| First on `main` | RSSI-relevant content |
+| --- | --- |
+| v6.8.5 — March 16 | Negotiation-aware server UDP receive-buffer setup. |
+| v6.12.0 — May 1 | Atomic counters/BUSY/worker flags and worker initialization. |
+| v6.16.0 — October 27 | Python-owned frame-release safety, UDP shutdown integration, and the related SRP backpressure correction. The unconditional GIL-acquisition regression is present. |
+| v6.17.0 — November 10 | ACK-window validation, endpoint ownership-cycle cleanup, restartable RSSI stop command, subclass initialization, and buffer-error diagnostics. |
+| Pending, not assigned here to a release | Conditional GIL acquisition (#1558), send ordering (#1559), server SYN acknowledgment (#1560), and retry-unit documentation (#1613). |
 
-GitHub review included the full open SURF issue search, an RSSI-specific search, changed-file lists for all open SURF PRs, current metadata and production RTL patches for #1456/#1551, and the linked issue/PR discussions. Historical draft wording was checked against current merge status and source ancestry. No source files were changed, staged, or committed to prepare this report.
+### Audit method and limits
+
+Release ancestry in both repositories was checked locally against first-parent `main` history and tags. Source changes were inspected both as complete baseline-to-main diffs and as individual commits. Key SURF production commits are [connection `16b6fd127`](https://github.com/slaclab/surf/commit/16b6fd127), [monitor `34f78ff61`](https://github.com/slaclab/surf/commit/34f78ff61), [TX `3e65a780d`](https://github.com/slaclab/surf/commit/3e65a780d), [FIFO threshold `304d5b49a`](https://github.com/slaclab/surf/commit/304d5b49a), [keepalive restoration `6b6771a9f`](https://github.com/slaclab/surf/commit/6b6771a9f), [BUSY source `0450eda88`](https://github.com/slaclab/surf/commit/0450eda88), and [BUSY reset qualification `ec5e882bc`](https://github.com/slaclab/surf/commit/ec5e882bc).
+
+The raw SURF production-RSSI diff is seven files, 238 inserted lines and 204 deleted lines; that includes formatting, comments, and removal of duplicated RAM instantiation code. These figures are an audit aid, not a measure of reliability improvement.
+
+GitHub review included the full open SURF issue search, an RSSI-specific search, changed-file lists for all open SURF PRs at the initial audit, metadata and production RTL patches for #1456/#1551, and the linked issue/PR discussions. The subsequent Rogue review checked RSSI-related PR history, merge status, branch tips, and the actual production patches for #1558/#1559/#1560. Historical draft wording was checked against merge status and source ancestry. Report publication changes documentation only; no RTL or software implementation changes or new test runs were made.
