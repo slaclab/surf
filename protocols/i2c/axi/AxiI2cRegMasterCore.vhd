@@ -22,12 +22,14 @@ use surf.I2cPkg.all;
 
 entity AxiI2cRegMasterCore is
    generic (
-      TPD_G           : time               := 1 ns;
-      AXIL_PROXY_G    : boolean            := false;
-      DEVICE_MAP_G    : I2cAxiLiteDevArray := I2C_AXIL_DEV_ARRAY_DEFAULT_C;
-      I2C_SCL_FREQ_G  : real               := 100.0E+3;    -- units of Hz
-      I2C_MIN_PULSE_G : real               := 100.0E-9;    -- units of seconds
-      AXI_CLK_FREQ_G  : real               := 156.25E+6);  -- units of Hz
+      TPD_G           : time                                        := 1 ns;
+      AXIL_PROXY_G    : boolean                                     := false;
+      DEVICE_MAP_G    : I2cAxiLiteDevArray                          := I2C_AXIL_DEV_ARRAY_DEFAULT_C;
+      I2C_SCL_FREQ_G  : real                                        := 100.0E+3;  -- units of Hz
+      I2C_MIN_PULSE_G : real                                        := 100.0E-9;  -- units of seconds
+      AXI_CLK_FREQ_G  : real                                        := 156.25E+6;  -- units of Hz
+      REG_TABLE_EN_G  : BooleanArray(DEVICE_MAP_G'range)            := (others => false);
+      REG_TABLE_G     : I2cAxiLiteRegTableArray(DEVICE_MAP_G'range) := (others => (others => I2C_AXIL_REG_DISABLED_C)));
    port (
       -- Clocks and Resets
       axiClk         : in  sl;
@@ -90,8 +92,10 @@ begin
 
    U_I2cRegMasterAxiBridge : entity surf.I2cRegMasterAxiBridge
       generic map (
-         TPD_G        => TPD_G,
-         DEVICE_MAP_G => DEVICE_MAP_G)
+         TPD_G          => TPD_G,
+         DEVICE_MAP_G   => DEVICE_MAP_G,
+         REG_TABLE_EN_G => REG_TABLE_EN_G,
+         REG_TABLE_G    => REG_TABLE_G)
       port map (
          -- I2C Register Interface
          i2cRegMasterIn  => i2cRegMasterIn,
