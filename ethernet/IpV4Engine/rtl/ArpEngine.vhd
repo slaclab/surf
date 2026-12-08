@@ -4,15 +4,19 @@
 -- Description: ARP Engine
 --
 -- Address conflict detection and probing (RFC 5227), built when PROBE_EN_G
--- (else probeBusy, conflict, conflictMac and conflictCnt stay zero):
---   * any received ARP frame from another MAC that uses our IP as sender, or
---     probes for it (sender IP 0.0.0.0, target our IP), is a conflict:
---     conflict is set, conflictMac and conflictCnt updated;
+-- (else probeBusy, conflict, probed, conflictMac and conflictCnt stay zero):
+--   * any received ARP frame from another MAC that uses our IP as sender is
+--     a conflict (section 2.4): conflict is set, conflictMac and conflictCnt
+--     updated;
+--   * a probe for our IP from another MAC (request, sender IP 0.0.0.0,
+--     target our IP) sets probed: a conflict only while we probe ourselves
+--     (section 2.1.1), otherwise e.g. a switch tracking devices, so software
+--     decides;
 --   * probeReq sends probeNum probes (sender IP 0.0.0.0, target our IP),
---     probeMs apart, the first right away, and clears conflict;
+--     probeMs apart, the first right away, and clears conflict and probed;
 --   * announceReq sends one announcement (gratuitous request, sender and
 --     target IP ours);
---   * conflictClr clears conflict.
+--   * conflictClr clears conflict and probed.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -54,11 +58,12 @@ entity ArpEngine is
       -- Address conflict detection and probing (RFC 5227)
       probeReq      : in  sl               := '0';  -- pulse: send probeNum probes
       announceReq   : in  sl               := '0';  -- pulse: send one announcement
-      conflictClr   : in  sl               := '0';  -- pulse: clear conflict
+      conflictClr   : in  sl               := '0';  -- pulse: clear conflict and probed
       probeNum      : in  slv(3 downto 0)  := x"3";
       probeMs       : in  slv(15 downto 0) := toSlv(1000, 16);
       probeBusy     : out sl;
       conflict      : out sl;
+      probed        : out sl;
       conflictMac   : out slv(47 downto 0);
       conflictCnt   : out slv(31 downto 0);
       -- Interface to Ethernet Frame MUX/DEMUX
@@ -106,6 +111,7 @@ architecture rtl of ArpEngine is
       probeTimer    : slv(15 downto 0);
       announce      : sl;
       conflict      : sl;
+      probed        : sl;
       conflictMac   : slv(47 downto 0);
       conflictCnt   : slv(31 downto 0);
       state         : StateType;
@@ -125,6 +131,7 @@ architecture rtl of ArpEngine is
       probeTimer    => (others => '0'),
       announce      => '0',
       conflict      => '0',
+      probed        => '0',
       conflictMac   => (others => '0'),
       conflictCnt   => (others => '0'),
       state         => IDLE_S);
@@ -180,12 +187,14 @@ begin
          v.probeCnt   := probeNum;
          v.probeTimer := (others => '0');
          v.conflict   := '0';
+         v.probed     := '0';
       end if;
       if (announceReq = '1') then
          v.announce := '1';
       end if;
       if (conflictClr = '1') then
          v.conflict := '0';
+         v.probed   := '0';
       end if;
 
       -- State Machine
@@ -222,6 +231,7 @@ begin
                   v.tData(1)(127 downto 96) := (others => '0');
                   v.probeCnt                := r.probeCnt - 1;
                   v.probeTimer              := probeMs;
+                  v.msCnt                   := 0;  -- Restart the prescaler: a full probeMs to the next probe
                end if;
                -- Next state
                v.state := TX_S;
@@ -327,14 +337,17 @@ begin
                and (r.tData(1)(15 downto 0) = PROTOCOL_TYPE_C)  -- Check for valid Protocol type
                and (r.tData(1)(23 downto 16) = HARDWWARE_LEN_C)  -- Check for valid Hardware Length
                and (r.tData(1)(31 downto 24) = PROTOCOL_LEN_C) then  -- Check for valid Protocol Length
-               -- Check for another MAC using or probing our IP address (RFC 5227)
-               if PROBE_EN_G and (localIp /= 0) and (r.tData(1)(95 downto 48) /= localMac)
-                  and ((r.tData(1)(127 downto 96) = localIp)
-                       or ((r.tData(1)(127 downto 96) = 0) and (r.tData(2)(79 downto 48) = localIp)
-                           and (r.tData(1)(47 downto 32) = ARP_REQ_C))) then
-                  v.conflict    := '1';
-                  v.conflictMac := r.tData(1)(95 downto 48);
-                  v.conflictCnt := r.conflictCnt + 1;
+               if PROBE_EN_G and (localIp /= 0) and (r.tData(1)(95 downto 48) /= localMac) then
+                  -- Another MAC using our IP address as sender: conflict (RFC 5227 section 2.4)
+                  if (r.tData(1)(127 downto 96) = localIp) then
+                     v.conflict    := '1';
+                     v.conflictMac := r.tData(1)(95 downto 48);
+                     v.conflictCnt := r.conflictCnt + 1;
+                  -- Another MAC probing for our IP address (RFC 5227 section 2.1.1)
+                  elsif (r.tData(1)(127 downto 96) = 0) and (r.tData(2)(79 downto 48) = localIp)
+                     and (r.tData(1)(47 downto 32) = ARP_REQ_C) then
+                     v.probed := '1';
+                  end if;
                end if;
                -- Check OP-CODE = ARP Request
                if (r.tData(1)(47 downto 32) = ARP_REQ_C) then
@@ -418,6 +431,7 @@ begin
          v.probeTimer  := REG_INIT_C.probeTimer;
          v.announce    := REG_INIT_C.announce;
          v.conflict    := REG_INIT_C.conflict;
+         v.probed      := REG_INIT_C.probed;
          v.conflictMac := REG_INIT_C.conflictMac;
          v.conflictCnt := REG_INIT_C.conflictCnt;
       end if;
@@ -435,6 +449,7 @@ begin
       obArpMaster   <= r.txArpMaster;
       probeBusy     <= toSl(r.probeCnt /= 0);
       conflict      <= r.conflict;
+      probed        <= r.probed;
       conflictMac   <= r.conflictMac;
       conflictCnt   <= r.conflictCnt;
 

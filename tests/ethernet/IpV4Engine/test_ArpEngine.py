@@ -22,10 +22,12 @@
 #   A localhost lookup on the second client must be answered on that client
 #   only (none on the first, no ARP frame sent). Address conflict detection
 #   and probing (RFC 5227): probeReq sends probeNum probes (sender IP 0,
-#   target our IP) probeMs apart, announceReq one announcement (sender and
-#   target IP ours); a gratuitous request, a probe or a reply from another
-#   MAC claiming our IP is a conflict (flag, MAC, counter), our own frames
-#   and normal requests are not; conflictClr and probeReq clear the flag.
+#   target our IP) probeMs apart whatever the prescaler phase, announceReq
+#   one announcement (sender and target IP ours); a gratuitous request or
+#   a reply from another MAC using our IP is a conflict (flag, MAC,
+#   counter), a probe for our IP from another MAC sets probed only, our own
+#   frames and normal requests neither; conflictClr and probeReq clear both
+#   flags.
 #   With PROBE_EN_G false, requests send nothing and nothing is flagged.
 # - Timing: The test uses real ready/valid handshakes for both client and MAC
 #   sides so request/ack routing remains visible.
@@ -244,6 +246,7 @@ async def arp_engine_probe_announce_test(dut):
     # right away, the second 1 ms later
     probe = build_arp_frame(opcode=1, sender_mac=LOCAL_MAC_WIRE, sender_ip="0.0.0.0",
                             target_mac=0, target_ip=LOCAL_IP)
+    await wait_cycles(bench.clk, 12345)  # arbitrary phase of the ms prescaler
     await pulse(dut, "probeReq", bench.clk)
     first = await recv_frame(m_arp_sink, clk=bench.clk, ready_signal=dut.mArpTReady, timeout_cycles=64)
     t0 = get_sim_time("ns")
@@ -310,23 +313,38 @@ async def arp_engine_conflict_test(dut):
     await wait_cycles(bench.clk, 2)
     assert conflict_state(dut)[:2] == (0, 1)
 
-    # Probe for our IP from another MAC (answered, and a conflict)
-    await send_arp(bench, s_arp_source, m_arp_sink, dut,
-                   build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip="0.0.0.0",
-                                   target_mac=0, target_ip=LOCAL_IP), reply=True)
-    assert conflict_state(dut) == (1, 2, other)
+    # Probe for our IP from another MAC: answered, probed, not a conflict
+    foreign_probe = build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip="0.0.0.0",
+                                    target_mac=0, target_ip=LOCAL_IP)
+    await send_arp(bench, s_arp_source, m_arp_sink, dut, foreign_probe, reply=True)
+    assert conflict_state(dut)[:2] == (0, 1)
+    assert int(dut.probed.value) == 1
 
-    # Reply to us from another MAC using our IP
+    # Clear: probed down too
+    await pulse(dut, "conflictClr", bench.clk)
+    await wait_cycles(bench.clk, 2)
+    assert int(dut.probed.value) == 0
+
+    # Our own probe is not probed
+    await send_arp(bench, s_arp_source, m_arp_sink, dut,
+                   build_arp_frame(opcode=1, sender_mac=LOCAL_MAC_WIRE, sender_ip="0.0.0.0",
+                                   target_mac=0, target_ip=LOCAL_IP), reply=True)
+    assert int(dut.probed.value) == 0
+
+    # Probed again, then a reply to us from another MAC using our IP: both flags
+    await send_arp(bench, s_arp_source, m_arp_sink, dut, foreign_probe, reply=True)
     await send_arp(bench, s_arp_source, m_arp_sink, dut,
                    build_arp_frame(opcode=2, sender_mac=OTHER_MAC_WIRE, sender_ip=LOCAL_IP,
                                    target_mac=LOCAL_MAC_WIRE, target_ip=LOCAL_IP), reply=False)
-    assert conflict_state(dut) == (1, 3, other)
+    assert conflict_state(dut) == (1, 2, other)
+    assert int(dut.probed.value) == 1
 
-    # A probe request clears the flag (counter kept)
+    # A probe request clears both flags (counter kept)
     dut.probeNum.value = 1
     await pulse(dut, "probeReq", bench.clk)
     await recv_frame(m_arp_sink, clk=bench.clk, ready_signal=dut.mArpTReady, timeout_cycles=64)
-    assert conflict_state(dut)[:2] == (0, 3)
+    assert conflict_state(dut)[:2] == (0, 2)
+    assert int(dut.probed.value) == 0
 
 
 @cocotb.test(skip=PROBE_EN)
@@ -341,7 +359,11 @@ async def arp_engine_probe_off_test(dut):
     await send_arp(bench, s_arp_source, m_arp_sink, dut,
                    build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip=LOCAL_IP,
                                    target_mac=0, target_ip=LOCAL_IP), reply=True)
+    await send_arp(bench, s_arp_source, m_arp_sink, dut,
+                   build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip="0.0.0.0",
+                                   target_mac=0, target_ip=LOCAL_IP), reply=True)
     assert int(dut.probeBusy.value) == 0
+    assert int(dut.probed.value) == 0
     assert conflict_state(dut) == (0, 0, bytes(6))
 
 

@@ -62,6 +62,7 @@ entity ArpEngineWrapper is
       probeMs     : in  slv(15 downto 0)       := x"03E8";
       probeBusy   : out sl;
       conflict    : out sl;
+      probed      : out sl;
       conflictMac : out slv(47 downto 0);
       conflictCnt : out slv(31 downto 0);
       sArpTValid  : in  sl;
@@ -86,10 +87,10 @@ architecture rtl of ArpEngineWrapper is
    signal reqSlave   : AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
    signal ackMaster  : AxiStreamMasterArray(CLIENT_SIZE_G-1 downto 0) := (others => AXI_STREAM_MASTER_INIT_C);
    signal ackSlave   : AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0)  := (others => AXI_STREAM_SLAVE_INIT_C);
-   signal sArpMaster : AxiStreamMasterType              := AXI_STREAM_MASTER_INIT_C;
-   signal sArpSlave  : AxiStreamSlaveType               := AXI_STREAM_SLAVE_INIT_C;
-   signal mArpMaster : AxiStreamMasterType              := AXI_STREAM_MASTER_INIT_C;
-   signal mArpSlave  : AxiStreamSlaveType               := AXI_STREAM_SLAVE_INIT_C;
+   signal sArpMaster : AxiStreamMasterType                            := AXI_STREAM_MASTER_INIT_C;
+   signal sArpSlave  : AxiStreamSlaveType                             := AXI_STREAM_SLAVE_INIT_C;
+   signal mArpMaster : AxiStreamMasterType                            := AXI_STREAM_MASTER_INIT_C;
+   signal mArpSlave  : AxiStreamSlaveType                             := AXI_STREAM_SLAVE_INIT_C;
 
 begin
 
@@ -187,6 +188,7 @@ begin
          probeMs          => probeMs,
          probeBusy        => probeBusy,
          conflict         => conflict,
+         probed           => probed,
          conflictMac      => conflictMac,
          conflictCnt      => conflictCnt,
          ibArpMaster      => sArpMaster,

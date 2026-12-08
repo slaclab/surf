@@ -127,7 +127,7 @@ ARP_CMD_ADDR = 0xF80           # ARP_PROBE_EN_G registers
 ARP_STATUS_ADDR = 0xF84
 ARP_PROBE_NUM_ADDR = 0xF8C
 ARP_CONFLICT_CNT_ADDR = 0xF90
-ARP_CONFLICT_MAC_ADDR = 0xF94
+ARP_CONFLICT_MAC_ADDR = 0xF98   # 64-bit aligned
 OTHER_MAC_WIRE = 0x0A1B2C3D4E5F
 
 
@@ -156,13 +156,23 @@ async def udp_engine_wrapper_arp_probe_registers_test(dut):
     observed = await recv_frame(bench.mac_sink, clk=bench.clk, ready_signal=dut.mMacTReady, timeout_cycles=256)
     assert payload_from_beats(observed)[:len(probe)] == probe
 
+    # A probe for our IP from another MAC: probed, not a conflict
+    foreign_probe = build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip="0.0.0.0",
+                                    target_mac=0, target_ip=LEGACY_IPS[0])
+    send = cocotb.start_soon(send_contiguous_frame(bench.mac_source, frame_beats_from_bytes(foreign_probe),
+                                                   clk=bench.clk))
+    await recv_frame(bench.mac_sink, clk=bench.clk, ready_signal=dut.mMacTReady, timeout_cycles=256)  # its reply
+    await send
+    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0x4
+    assert await axil_read_u32(bench.axil, ARP_CONFLICT_CNT_ADDR) == 0
+
     # A gratuitous ARP from another MAC claiming our IP: conflict in the registers
     gratuitous = build_arp_frame(opcode=1, sender_mac=OTHER_MAC_WIRE, sender_ip=LEGACY_IPS[0],
                                  target_mac=0, target_ip=LEGACY_IPS[0])
     send = cocotb.start_soon(send_contiguous_frame(bench.mac_source, frame_beats_from_bytes(gratuitous), clk=bench.clk))
     await recv_frame(bench.mac_sink, clk=bench.clk, ready_signal=dut.mMacTReady, timeout_cycles=256)  # its reply
     await send
-    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0x2
+    assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0x6
     assert await axil_read_u32(bench.axil, ARP_CONFLICT_CNT_ADDR) == 1
     mac = (await axil_read_u32(bench.axil, ARP_CONFLICT_MAC_ADDR)) | \
         ((await axil_read_u32(bench.axil, ARP_CONFLICT_MAC_ADDR + 4)) & 0xFFFF) << 32

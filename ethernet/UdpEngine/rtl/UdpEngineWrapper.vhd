@@ -48,7 +48,7 @@ entity UdpEngineWrapper is
       ECN_G               : slv(1 downto 0)       := "00";
       COMM_TIMEOUT_G      : positive              := 30;  -- In units of seconds, Client's Communication timeout before re-ARPing or DHCP discover/request
       TTL_G               : slv(7 downto 0)       := x"20";  -- IPv4's Time-To-Live (TTL)
-      ARP_PROBE_EN_G      : boolean               := false;  -- ARP conflict detection and probing registers (0xF80:0xF9B)
+      ARP_PROBE_EN_G      : boolean               := false;  -- ARP conflict detection and probing registers (0xF80:0xF9F)
       SYNTH_MODE_G        : string                := "inferred");  -- Synthesis mode for internal RAMs
    port (
       -- Local Configurations
@@ -136,6 +136,7 @@ architecture rtl of UdpEngineWrapper is
 
    signal arpProbeBusy   : sl;
    signal arpConflict    : sl;
+   signal arpProbed      : sl;
    signal arpConflictMac : slv(47 downto 0);
    signal arpConflictCnt : slv(31 downto 0);
 
@@ -189,6 +190,7 @@ begin
          arpProbeMs           => r.arpProbeMs,
          arpProbeBusy         => arpProbeBusy,
          arpConflict          => arpConflict,
+         arpProbed            => arpProbed,
          arpConflictMac       => arpConflictMac,
          arpConflictCnt       => arpConflictCnt,
          -- Clock and Reset
@@ -254,7 +256,7 @@ begin
          clk              => clk,
          rst              => rst);
 
-   comb : process (arpConflict, arpConflictCnt, arpConflictMac, arpProbeBusy,
+   comb : process (arpConflict, arpConflictCnt, arpConflictMac, arpProbeBusy, arpProbed,
                    axilReadMaster, axilWriteMaster, clientRemoteIp,
                    clientRemotePort, dhcpIp, localMac, r, rst, serverRemoteIp,
                    serverRemotePort) is
@@ -295,13 +297,14 @@ begin
 
       -- ARP address conflict detection and probing (RFC 5227)
       if ARP_PROBE_EN_G then
-         axiSlaveRegister (regCon, x"F80", 0, v.arpCmd);  -- [0] probe [1] announce [2] clear conflict
+         axiSlaveRegister (regCon, x"F80", 0, v.arpCmd);  -- [0] probe [1] announce [2] clear conflict and probed
          axiSlaveRegisterR(regCon, x"F84", 0, arpProbeBusy);
          axiSlaveRegisterR(regCon, x"F84", 1, arpConflict);
+         axiSlaveRegisterR(regCon, x"F84", 2, arpProbed);
          axiSlaveRegister (regCon, x"F88", 0, v.arpProbeMs);
          axiSlaveRegister (regCon, x"F8C", 0, v.arpProbeNum);
          axiSlaveRegisterR(regCon, x"F90", 0, arpConflictCnt);
-         axiSlaveRegisterR(regCon, x"F94", 0, arpConflictMac);  --  big-Endian configuration
+         axiSlaveRegisterR(regCon, x"F98", 0, arpConflictMac);  --  big-Endian configuration
       end if;
 
       -- Closeout the transaction

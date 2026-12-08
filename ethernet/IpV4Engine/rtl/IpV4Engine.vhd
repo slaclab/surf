@@ -65,6 +65,7 @@ entity IpV4Engine is
       arpProbeMs        : in  slv(15 downto 0) := toSlv(1000, 16);
       arpProbeBusy      : out sl;
       arpConflict       : out sl;
+      arpProbed         : out sl;
       arpConflictMac    : out slv(47 downto 0);
       arpConflictCnt    : out slv(31 downto 0);
       -- Clock and Reset
@@ -175,6 +176,7 @@ begin
          probeMs       => arpProbeMs,
          probeBusy     => arpProbeBusy,
          conflict      => arpConflict,
+         probed        => arpProbed,
          conflictMac   => arpConflictMac,
          conflictCnt   => arpConflictCnt,
          -- Interface to Ethernet Frame MUX/DEMUX
