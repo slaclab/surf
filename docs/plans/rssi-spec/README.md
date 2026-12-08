@@ -19,23 +19,39 @@ changed by this task.
 The [2026-12-08 source and editorial review](review-2026-12-08.md) is complete.
 It confirms the core encoding and identifies behavioral completion blockers,
 implementation differences, and suggested prose/pagination improvements.
-The user requested application of the review on 2026-12-08. Revision 0.4 is
-complete: receive decisions, ACK repair, role-specific establishment, parameter
-agreement, sequence lifetime, and BUSY/keepalive interactions are expanded;
-worked examples and engineering evidence are added; HTML/PDF are rebuilt and
-checked. Existing rule IDs are preserved and material additions are recorded
-in the verification map. Disputed policies have explicit decision proposals
-in the question register, not an implied claim of implementation agreement.
-No RTL changes, simulation runs, staging, or commits were part of this revision.
+The review improvements and sentence/punctuation pass are committed as
+`53d8095e0` on `docs/rssi-spec`. Revision 0.4 has 39 named rules and nine open
+questions. Its HTML/PDF editions passed the checks recorded below. The draft
+remains incomplete as a protocol contract until the outstanding decisions are
+resolved. Proposed resolutions do not imply implementation agreement.
 
-Narrative review draft revision 0.4 complete; remaining protocol decisions and
-interoperability qualification are open. Style decisions were accepted on 2026-12-08 and recorded
-before the specification revision.
+The active follow-up is the [additional protocol design work](design-followup.md)
+requested on 2026-12-08: sequence lifetime, BUSY recovery, and handshake recovery.
+That plan records candidate approaches, dependencies, and closure evidence.
+The candidates remain proposals. Capturing them does not adopt protocol changes
+or start implementation experiments.
+
+The [open-question explorations](open-question-explorations.md) collect the
+Q-01 through Q-03 discussions and the subsequent source analysis of Q-04 through
+Q-09 in one document. Each question has code/source evidence, a recommendation,
+and the evidence needed for resolution. All nine questions remain open.
+
+[Q-01](open-question-explorations.md#q-01-checksum-disabled-operation) awaits the
+user's consultation with the original authors. The revised
+[Q-02 recommendation](open-question-explorations.md#q-02-asymmetric-capacity-negotiation)
+treats directional receive limits as the inherited baseline pending clarification
+of an intentional RSSI departure. Q-03/Q-08 supply the sequence and admission
+assumptions needed by the BUSY and handshake designs. No proposed rule has been
+adopted by recording these explorations.
+
+Style decisions were accepted on 2026-12-08 and recorded before the specification
+revision. Earlier progress entries below retain their checkpoint-specific status.
 Protocol-only documents live under `protocols/rssi/spec/`; implementation
 comparisons/test mappings live under `protocols/rssi/engineering/`; archived
 source material lives under `protocols/rssi/references/`. The module README
-links these areas. No RTL, Rogue code, test behavior, manifests, or CI configuration changes.
-Nothing staged, committed, or pushed.
+links these areas. No RTL, Rogue code, test behavior, manifests, or CI configuration
+changes have been made in this task. No simulation or live interoperability
+tests have run, and no commits have been pushed.
 
 - Recovered 33 original source artifacts byte-for-byte from local `rssi-tests`
   at `b1d43434ec20f5cf1de7095dc8062ac5884daef1`; manifest records hashes and paths.
@@ -45,7 +61,7 @@ Nothing staged, committed, or pushed.
 - Drafted byte/bit layouts, segment grammar, checksum vectors, parameter and
   handshake rules, modular sequencing/ACKs, retries, BUSY, keepalive,
   reset/reconnect, invalid input and adapter obligations, each with stable IDs.
-- Recorded eleven compatibility/open-decision areas and a requirement-to-test
+- Recorded compatibility differences and a requirement-to-test
   map. The document is a review draft, not a conformance certificate.
 
 ## Decisions
@@ -61,8 +77,8 @@ names, source revisions, code symbols, test-framework references or platform
 restrictions. Endpoint behavior, byte-based limits, and negotiated timeout
 units define the protocol. Engineering notes retain the concrete deployment
 test configuration and implementation evidence outside the specification.
-Seven implementation-independent protocol questions retain unresolved decisions;
-all 36 requirement IDs and six byte vectors are preserved.
+Revision 0.4 retains nine implementation-independent protocol questions, with
+39 requirement IDs and six byte vectors. The original 36 IDs remain stable.
 
 The baseline lacks PR #1456 RX hardening, so later RX passing results must not
 be attributed to this branch. Source-derived Rogue differences include the
@@ -72,7 +88,14 @@ bug fix or live reproduction is claimed here.
 
 ## Validation
 
-Completed documentation checks:
+Open-question exploration checkpoint (2026-12-08): all nine questions have an
+investigation in the consolidated document. All 67 local link uses across that
+document, this index, and the design follow-up resolve. Question headings, code
+fences, prose punctuation, and whitespace checks pass. The superseded standalone
+Q-02 note has been removed and its references updated. This follow-up changes
+planning documents only, with no simulation or interoperability tests run.
+
+Initial recovery checkpoint (historical):
 
 - All 33 recovered artifacts match their recorded SHA-256 digests.
 - Initial draft: all 58 local links/anchors in seven maintained Markdown files resolved;
@@ -92,11 +115,18 @@ interoperability test has been executed in this task.
 
 ## Next steps
 
-Review the draft and open decisions with both implementation owners. Resolve
-the common profile and exact retry/negotiation policy, then turn the vectors
-and requirements into permanent tests. Add real Rogue/RTL pairing below RSSI,
-followed by checked KCU105 stress acceptance. Keep specification approval,
-implementation fixes, and conformance evidence distinguishable.
+Work through [the three design follow-ups](design-followup.md), starting with
+sequence lifetime and receive admission because the other mechanisms depend on
+them. Use the [consolidated explorations](open-question-explorations.md) for the
+evidence and candidate choices. Obtain author input on checksum-disabled intent
+and asymmetric capacities, then resolve the remaining common-profile choices
+with both implementation owners. For each decision, prepare normative wording,
+a distinguishing example, and a focused verification case before closing its
+open question.
+
+Then turn the vectors and requirements into permanent tests, add real Rogue/RTL
+pairing below RSSI, and perform checked KCU105 stress acceptance. Keep protocol
+decisions, implementation fixes, and measured conformance evidence distinguishable.
 
 ## Implementation-independent revision
 
