@@ -131,15 +131,20 @@ ARP_CONFLICT_MAC_ADDR = 0xF94
 OTHER_MAC_WIRE = 0x0A1B2C3D4E5F
 
 
-@cocotb.test()
+ARP_PROBE_EN = env_flag("ARP_PROBE_EN_G", default=False)
+
+
+@cocotb.test(skip=ARP_PROBE_EN)
+async def udp_engine_wrapper_arp_probe_off_test(dut):
+    """Default build: the ARP probe registers are not decoded."""
+    bench = await setup_udp_wrapper_bench(dut)
+    for addr in (ARP_CMD_ADDR, ARP_STATUS_ADDR, ARP_CONFLICT_CNT_ADDR):
+        assert (await bench.axil.read(addr, 4)).resp == AxiResp.DECERR, f"{addr:#x} decoded"
+
+
+@cocotb.test(skip=not ARP_PROBE_EN)
 async def udp_engine_wrapper_arp_probe_registers_test(dut):
     bench = await setup_udp_wrapper_bench(dut)
-    if not env_flag("ARP_PROBE_EN_G", default=False):
-        # Default build: the ARP probe registers are not decoded
-        for addr in (ARP_CMD_ADDR, ARP_STATUS_ADDR, ARP_CONFLICT_CNT_ADDR):
-            assert (await bench.axil.read(addr, 4)).resp == AxiResp.DECERR, f"{addr:#x} decoded"
-        return
-
     assert await axil_read_u32(bench.axil, ARP_STATUS_ADDR) == 0
     assert await axil_read_u32(bench.axil, ARP_PROBE_NUM_ADDR) == 3
 
