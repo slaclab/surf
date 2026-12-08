@@ -209,5 +209,8 @@ different base.
   notes, such as testing gaps, compatibility concerns, or significant design
   decisions. Use `Related` for applicable GitHub issue and pull request links.
   Remove unused optional sections.
-- Use `Closes #123` only when the PR fully resolves the issue. Use
-  `Related to #123` for partial work or context.
+- Use `Closes #NNN` only when the PR fully resolves the issue. Use
+  `Related to #NNN` for partial work or context. GitHub only auto-closes issues
+  from PRs that target the default branch (`main`), so for PRs into
+  `pre-release` the keyword does not close anything: close the issue manually
+  once the fix is merged.
