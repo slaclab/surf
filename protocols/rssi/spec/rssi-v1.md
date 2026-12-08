@@ -35,6 +35,54 @@ implementing the protocol. Unresolved protocol choices are identified in
 
 ## 1. Scope and terminology
 
+### Protocol overview (informative)
+
+RSSI carries application payloads over a datagram transport, such as UDP, that
+may lose, duplicate, or reorder traffic. Each RSSI segment occupies one datagram.
+Under the transport and packet-lifetime assumptions described below, RSSI
+preserves payload boundaries and provides ordered, duplicate-free delivery
+within a connection or reports connection failure.
+
+A client begins [establishment](#5-parameters-and-connection-establishment) by
+sending a synchronization (SYN) segment to a listening server. The opening
+exchange communicates initial sequence values, capacity limits, and timing
+parameters. Once established, both endpoints can send DATA simultaneously,
+with each direction maintaining its own sequence and acknowledgment state.
+
+The sender retains each DATA payload in a bounded send window until it is
+[acknowledged](#6-sequence-space-delivery-and-acknowledgments). A cumulative ACK
+covers a contiguous sequence of segments for which the receiver takes
+responsibility. It allows the sender to release those payloads. ACKs can travel
+separately or accompany DATA flowing in the other direction.
+
+A gap in received DATA prevents the cumulative ACK from advancing beyond it.
+The sender retains missing payloads for
+[retransmission](#7-retransmission-and-flow-control). Retransmitted segments keep
+their sequence identity, allowing the receiver to recognize duplicates and
+avoid repeated application delivery.
+
+Receive pressure can also delay acknowledgment progress. BUSY signals pressure
+at the transmitting endpoint's receiver, allowing the peer's retry behavior to
+account for an application stall. An endpoint advertising BUSY can still send
+its own DATA in the opposite direction.
+
+During idle periods, the client normally sends NULL segments with no application
+payload as [keepalive](#8-keepalive-and-receive-liveness). The server uses accepted
+DATA, NULL, and ACK traffic to detect continued activity. Timeouts, retry limits,
+and [reset (RST)](#9-close-reset-and-reconnect) govern connection termination.
+A new connection starts fresh protocol state.
+
+Application framing and routing sit above RSSI. Acknowledgment represents
+responsibility for data within the connection. Applications provide any required
+transaction completion, persistence, or recovery across reconnects, as explained
+in [section 1.2](#12-reception-and-responsibility).
+
+![Figure 1. RSSI preserves application segments across a datagram transport. Optional application framing sits above RSSI.](assets/layering.svg)
+
+Figure 1 is informative. The transport and application boundary contracts are
+specified by [RSSI-WIRE-01](#RSSI-WIRE-01) and
+[RSSI-ADAPT-01](#RSSI-ADAPT-01)/[02](#RSSI-ADAPT-02).
+
 <a id="RSSI-SCOPE-01"></a>
 
 ### Connection roles and directions
@@ -118,12 +166,6 @@ other direction. BUSY describes pressure at the sender's receiver, independently
 of that outgoing payload. The peer's ACK releases local send-window entries.
 The local advertised ACK releases the peer's entries. Client and server name
 establishment roles. Either role may transmit application data.
-
-![Figure 1. RSSI preserves application segments across a datagram transport. Optional application framing sits above RSSI.](assets/layering.svg)
-
-Figure 1 is informative. The transport and application boundary contracts are
-specified by [RSSI-WIRE-01](#RSSI-WIRE-01) and
-[RSSI-ADAPT-01](#RSSI-ADAPT-01)/[02](#RSSI-ADAPT-02).
 
 <a id="RSSI-WIRE-01"></a>
 

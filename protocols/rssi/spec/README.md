@@ -3,8 +3,10 @@
 The [RSSI v1 specification](rssi-v1.md) defines the protocol's wire format
 and endpoint behavior: framing, headers, negotiation, sequencing,
 acknowledgment, reliability, flow control, keepalive, and connection lifecycle.
-Revision 0.4 is a review draft with stable requirement identifiers, a receive-action
-matrix, explicit ACK repair, and examples of loss, negotiation, and flow control.
+Revision 0.4 is a review draft with an
+[introductory protocol overview](rssi-v1.md#protocol-overview-informative), stable
+requirement identifiers, a receive-action matrix, explicit ACK repair, and
+examples of loss, negotiation, and flow control.
 The [PDF reading edition](rssi-v1.pdf) is a standalone copy for sharing and review,
 including the open-question register as an appendix.
 

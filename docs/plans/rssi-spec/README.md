@@ -4,7 +4,7 @@
 
 Recover archived RSSI source material and produce a reviewable wire/behavioral
 specification with explicit compatibility decisions and regression traceability.
-Worktree: `/Users/bareese/surf-rssi-spec`; branch: `docs/rssi-spec`.
+Worktree: `/Users/bareese/surf-rssi-spec`; branch: `rssi-spec`.
 Base: refreshed `origin/pre-release`,
 `e4f7b2b1438978c041fe5a8e78e56dd2273078ff`.
 The initial worktree was briefly created from the RX branch, then corrected
@@ -58,7 +58,7 @@ comparisons/test mappings live under `protocols/rssi/engineering/`; archived
 source material lives under `protocols/rssi/references/`. The module README
 links these areas. No RTL, Rogue code, test behavior, manifests, or CI configuration
 changes have been made in this task. No simulation or live interoperability
-tests have run, and no commits have been pushed.
+tests have run.
 
 - Recovered 33 original source artifacts byte-for-byte from local `rssi-tests`
   at `b1d43434ec20f5cf1de7095dc8062ac5884daef1`; manifest records hashes and paths.
@@ -397,3 +397,26 @@ page bounds, embedded figures, and the absence of temporary-file links. All 168
 HTML links passed. The cover, glossary, and opening appendix page were visually
 reviewed. The tracked PDF matches the rebuilt output byte-for-byte. No protocol
 decisions or implementation behavior changed, and no simulation was run.
+
+## Introductory overview (2026-12-08)
+
+Added an informative [protocol overview](../../../protocols/rssi/spec/rssi-v1.md#protocol-overview-informative)
+at the beginning of Chapter 1, before the named rules. It follows connection
+establishment, full-duplex transfer, cumulative acknowledgment, loss recovery,
+BUSY, keepalive, and termination. It explains the application boundary and links
+to the detailed sections. The existing layering figure and its explanation move
+intact from Chapter 2 to accompany the overview.
+
+This is an editorial expansion of revision 0.4. Existing section numbering,
+all 39 requirement IDs, rule text, and the nine open questions are unchanged.
+Comparing the source after removing the new overview and restoring the figure
+to its old position reproduces the previous specification exactly.
+
+Rebuilt HTML/PDF and refreshed the tracked PDF. The PDF is now 31 pages, with
+the complete overview and layering figure together on page 2. Visually reviewed
+that page and the following scope/terminology page. All 175 HTML links resolve,
+all rules and questions appear in the PDF, chapter starts and figure grouping
+pass, and text remains within the page bounds. Maintained Markdown links and
+requirement mappings pass. The 33 archived sources retain their recorded hashes.
+No simulation or interoperability tests ran. The user approved the overview
+and requested committing and pushing the source and refreshed PDF together.
