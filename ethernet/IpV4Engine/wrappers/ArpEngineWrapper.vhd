@@ -25,7 +25,7 @@ entity ArpEngineWrapper is
       TPD_G          : time                  := 1 ns;
       RST_POLARITY_G : sl                    := '1';
       RST_ASYNC_G    : boolean               := false;
-      CLK_FREQ_G     : real                  := 100.0E+06;
+      CLK_HZ_G       : positive              := 100000000;  -- integer: GHDL overrides scalar generics only
       CLIENT_SIZE_G  : positive range 1 to 2 := 1;
       PROBE_EN_G     : boolean               := true);
    port (
@@ -173,7 +173,7 @@ begin
          RST_ASYNC_G    => RST_ASYNC_G,
          CLIENT_SIZE_G  => CLIENT_SIZE_G,
          PROBE_EN_G     => PROBE_EN_G,
-         CLK_FREQ_G     => CLK_FREQ_G)
+         CLK_FREQ_G     => real(CLK_HZ_G))
       port map (
          localMac         => localMac,
          localIp          => localIp,

@@ -306,11 +306,12 @@ class UdpEngine(pr.Device):
 
             self.add(pr.RemoteVariable(
                 name        = 'ArpProbeMs',
-                description = 'Interval between probes',
+                description = 'Interval between probes, also the time ArpProbeBusy stays high after the last one',
                 offset      = 0xF88,
                 bitSize     = 16,
                 mode        = 'RW',
                 units       = 'ms',
+                minimum     = 1,
             ))
 
             self.add(pr.RemoteVariable(
@@ -319,6 +320,7 @@ class UdpEngine(pr.Device):
                 offset      = 0xF8C,
                 bitSize     = 4,
                 mode        = 'RW',
+                minimum     = 1,
             ))
 
             self.add(pr.RemoteVariable(

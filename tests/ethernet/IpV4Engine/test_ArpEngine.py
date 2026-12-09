@@ -28,7 +28,8 @@
 #   a reply from another MAC using our IP is a conflict (flag, MAC,
 #   counter), a probe for our IP from another MAC sets probed only, our own
 #   frames and normal requests neither; conflictClr and probeReq clear both
-#   flags; without an IP address probe and announce requests send nothing.
+#   flags; without an IP address probe and announce requests send nothing;
+#   a probe request at any phase of a probe launch sends a full new round.
 #   With PROBE_EN_G false, requests send nothing and nothing is flagged.
 # - Timing: The test uses real ready/valid handshakes for both client and MAC
 #   sides so request/ack routing remains visible.
@@ -74,7 +75,7 @@ LOCAL_MAC_CFG = mac_config_word_from_wire(LOCAL_MAC_WIRE)
 REMOTE_MAC_WIRE = 0x665544332211
 LOCAL_IP = "192.168.50.10"
 OTHER_MAC_WIRE = 0x0A1B2C3D4E5F
-CLK_HZ = 100_000_000  # CLK_FREQ_G of the wrapper: probeMs counts 1 ms = 100000 cycles
+CLK_HZ = env_int("CLK_HZ_G", default=100_000_000)  # wrapper clock: 1 ms = CLK_HZ // 1000 cycles
 BENCH_PERIOD_NS = 5.0  # clock of setup_flat_emac_testbench
 LOCAL_IP_CFG = ipv4_config_word(LOCAL_IP)
 REMOTE_IP = "192.168.50.11"
@@ -374,6 +375,37 @@ async def arp_engine_probe_no_ip_test(dut):
                                                         target_mac=0, target_ip=LOCAL_IP)
 
 
+@cocotb.test(skip=not PROBE_EN or CLK_HZ > 1_000_000)
+async def arp_engine_probe_retrigger_test(dut):
+    """A probe request in a round, at any phase of the probe launch, sends a full new round."""
+    bench, _, _, _, _ = await setup_arp_bench(dut)
+    for name in ("probeReq", "announceReq", "conflictClr"):
+        getattr(dut, name).value = 0
+    dut.probeMs.value = 1
+    dut.mArpTReady.value = 1
+
+    async def run(cycles, probe_req=0):
+        """Clock cycles with probeReq driven, frames sent counted."""
+        dut.probeReq.value = probe_req
+        n = 0
+        for _ in range(cycles):
+            await RisingEdge(bench.clk)  # the beat transferred on this edge
+            n += int(dut.mArpTValid.value) & int(dut.mArpTReady.value) & int(dut.mArpTLast.value)
+        dut.probeReq.value = 0
+        return n
+
+    period = CLK_HZ // 1000
+    for offset in range(period - 8, period + 9):  # across the launch of the second probe
+        dut.probeNum.value = 2
+        n = await run(1, probe_req=1)
+        n += await run(offset - 1)
+        dut.probeNum.value = 3
+        n += await run(1, probe_req=1)
+        n += await run(5 * period)
+        assert int(dut.probeBusy.value) == 0
+        assert 4 <= n <= 5, f"second request {offset} cycles after the first: {n} probes sent, expected 4 or 5"
+
+
 @cocotb.test(skip=PROBE_EN)
 async def arp_engine_probe_off_test(dut):
     """PROBE_EN_G false: requests ignored, a conflicting frame not flagged."""
@@ -398,6 +430,7 @@ async def arp_engine_probe_off_test(dut):
     pytest.param({}, id="arp_engine_wrapper"),
     parameter_case("two_clients", CLIENT_SIZE_G=2),
     parameter_case("probe_off", PROBE_EN_G=False),
+    parameter_case("fast_ms", CLK_HZ_G=100_000),  # 100 cycles per ms: probe retrigger sweep
 ])
 def test_ArpEngine(parameters):
     run_surf_vhdl_test(

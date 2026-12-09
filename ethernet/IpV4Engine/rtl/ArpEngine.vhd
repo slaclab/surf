@@ -188,19 +188,8 @@ begin
          v.msCnt := r.msCnt + 1;
       end if;
 
-      -- Probe and announce requests (none without an IP address), conflict clear
-      if (probeReq = '1') then
-         if (localIp /= 0) then
-            v.probeCnt   := probeNum;
-            v.probeTimer := (others => '0');
-         end if;
-         v.conflict := '0';
-         v.probed   := '0';
-      end if;
-      if (announceReq = '1') and (localIp /= 0) then
-         v.announce := '1';
-      end if;
-      if (conflictClr = '1') then
+      -- Conflict clear, also on a probe request (a conflict seen below wins)
+      if (probeReq = '1') or (conflictClr = '1') then
          v.conflict := '0';
          v.probed   := '0';
       end if;
@@ -427,6 +416,17 @@ begin
             end if;
       ----------------------------------------------------------------------
       end case;
+
+      -- Probe and announce requests (none without an IP address): after the
+      -- state machine, so a request on the cycle a probe or an announcement
+      -- is launched is not overwritten
+      if (probeReq = '1') and (localIp /= 0) then
+         v.probeCnt   := probeNum;
+         v.probeTimer := (others => '0');
+      end if;
+      if (announceReq = '1') and (localIp /= 0) then
+         v.announce := '1';
+      end if;
 
       -- Combinatorial outputs before the reset
       arpReqSlaves <= v.arpReqSlaves;
