@@ -2,6 +2,27 @@
 -- Company    : SLAC National Accelerator Laboratory
 -------------------------------------------------------------------------------
 -- Description: ARP Engine
+--
+-- Address conflict detection and probing (RFC 5227), built when PROBE_EN_G
+-- (else probeBusy, conflict, probed, conflictMac and conflictCnt stay zero):
+--   * any received ARP frame from another MAC that uses our IP as sender is
+--     a conflict (section 2.4): conflict is set, conflictMac and conflictCnt
+--     updated;
+--   * a probe for our IP from another MAC (request, sender IP 0.0.0.0,
+--     target our IP) sets probed: a conflict only while we probe ourselves
+--     (section 2.1.1), otherwise e.g. a switch tracking devices, so software
+--     decides;
+--   * probeReq sends probeNum probes (sender IP 0.0.0.0, target our IP),
+--     probeMs apart, the first right away, and clears conflict and probed;
+--     probeBusy stays high until probeMs after the last probe, so a reply
+--     to it is seen before it falls;
+--   * announceReq sends one announcement (gratuitous request, sender and
+--     target IP ours);
+--   * conflictClr clears conflict and probed;
+--   * without an IP address (localIp = 0, e.g. before DHCP) probeReq and
+--     announceReq send nothing and conflicts are not checked.
+-- Software sequence: probe, wait for probeBusy low, announce only if
+-- neither conflict nor probed is set.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -29,6 +50,7 @@ entity ArpEngine is
       RST_POLARITY_G : sl       := '1';  -- '1' for active HIGH reset, '0' for active LOW reset
       RST_ASYNC_G    : boolean  := false;
       CLIENT_SIZE_G  : positive := 1;
+      PROBE_EN_G     : boolean  := false;  -- Address conflict detection and probing (RFC 5227)
       CLK_FREQ_G     : real     := 156.25E+06);  -- In units of Hz
    port (
       -- Local Configuration
@@ -39,6 +61,17 @@ entity ArpEngine is
       arpReqSlaves  : out AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0);
       arpAckMasters : out AxiStreamMasterArray(CLIENT_SIZE_G-1 downto 0);  -- Respond with MAC address
       arpAckSlaves  : in  AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0);
+      -- Address conflict detection and probing (RFC 5227)
+      probeReq      : in  sl               := '0';  -- pulse: send probeNum probes
+      announceReq   : in  sl               := '0';  -- pulse: send one announcement
+      conflictClr   : in  sl               := '0';  -- pulse: clear conflict and probed
+      probeNum      : in  slv(3 downto 0)  := x"3";
+      probeMs       : in  slv(15 downto 0) := toSlv(1000, 16);
+      probeBusy     : out sl;
+      conflict      : out sl;
+      probed        : out sl;
+      conflictMac   : out slv(47 downto 0);
+      conflictCnt   : out slv(31 downto 0);
       -- Interface to Ethernet Frame MUX/DEMUX
       ibArpMaster   : in  AxiStreamMasterType;
       ibArpSlave    : out AxiStreamSlaveType;
@@ -60,6 +93,7 @@ architecture rtl of ArpEngine is
    constant ARP_REQ_C        : slv(15 downto 0) := x"0100";  -- OpCode = ARP Request  = 0x0001
    constant ARP_REPLY_C      : slv(15 downto 0) := x"0200";  -- OpCode = ARP Reply    = 0x0002
    constant TIMER_1_SEC_C    : natural          := getTimeRatio(CLK_FREQ_G, 1.0);
+   constant TIMER_1_MS_C     : positive         := maximum(getTimeRatio(CLK_FREQ_G, 1.0E+3), 1);
 
    type StateType is (
       IDLE_S,
@@ -78,6 +112,14 @@ architecture rtl of ArpEngine is
       arpTimers     : NaturalArray(CLIENT_SIZE_G-1 downto 0);
       reqCnt        : natural range 0 to CLIENT_SIZE_G-1;
       ackCnt        : natural range 0 to CLIENT_SIZE_G-1;
+      msCnt         : natural range 0 to TIMER_1_MS_C-1;
+      probeCnt      : slv(3 downto 0);
+      probeTimer    : slv(15 downto 0);
+      announce      : sl;
+      conflict      : sl;
+      probed        : sl;
+      conflictMac   : slv(47 downto 0);
+      conflictCnt   : slv(31 downto 0);
       state         : StateType;
    end record RegType;
    constant REG_INIT_C : RegType := (
@@ -90,6 +132,14 @@ architecture rtl of ArpEngine is
       arpTimers     => (others => 0),
       reqCnt        => 0,
       ackCnt        => 0,
+      msCnt         => 0,
+      probeCnt      => (others => '0'),
+      probeTimer    => (others => '0'),
+      announce      => '0',
+      conflict      => '0',
+      probed        => '0',
+      conflictMac   => (others => '0'),
+      conflictCnt   => (others => '0'),
       state         => IDLE_S);
 
    signal r   : RegType := REG_INIT_C;
@@ -100,8 +150,9 @@ architecture rtl of ArpEngine is
 
 begin
 
-   comb : process (arpAckSlaves, arpReqMasters, ibArpMaster, localIp, localMac,
-                   obArpSlave, r, rst) is
+   comb : process (announceReq, arpAckSlaves, arpReqMasters, conflictClr,
+                   ibArpMaster, localIp, localMac, obArpSlave, probeMs,
+                   probeNum, probeReq, r, rst) is
       variable v : RegType;
    begin
       -- Latch the current value
@@ -127,6 +178,22 @@ begin
          end if;
       end loop;
 
+      -- Probe interval timer (ms)
+      if r.msCnt = TIMER_1_MS_C-1 then
+         v.msCnt := 0;
+         if r.probeTimer /= 0 then
+            v.probeTimer := r.probeTimer - 1;
+         end if;
+      else
+         v.msCnt := r.msCnt + 1;
+      end if;
+
+      -- Conflict clear, also on a probe request (a conflict seen below wins)
+      if (probeReq = '1') or (conflictClr = '1') then
+         v.conflict := '0';
+         v.probed   := '0';
+      end if;
+
       -- State Machine
       case r.state is
          ----------------------------------------------------------------------
@@ -137,6 +204,34 @@ begin
             if (ibArpMaster.tValid = '1') then
                -- Next state
                v.state := RX_S;
+            -- Check for an announcement or a probe to send
+            elsif PROBE_EN_G and ((r.announce = '1') or ((r.probeCnt /= 0) and (r.probeTimer = 0))) then
+               -- ARP request: target MAC zero, target IP ours
+               v.tData(0)(47 downto 0)    := BROADCAST_MAC_C;
+               v.tData(0)(95 downto 48)   := localMac;
+               v.tData(0)(111 downto 96)  := ARP_TYPE_C;
+               v.tData(0)(127 downto 112) := HARDWWARE_TYPE_C;
+               v.tData(1)(15 downto 0)    := PROTOCOL_TYPE_C;
+               v.tData(1)(23 downto 16)   := HARDWWARE_LEN_C;
+               v.tData(1)(31 downto 24)   := PROTOCOL_LEN_C;
+               v.tData(1)(47 downto 32)   := ARP_REQ_C;
+               v.tData(1)(95 downto 48)   := localMac;
+               v.tData(2)(47 downto 0)    := (others => '0');
+               v.tData(2)(79 downto 48)   := localIp;
+               v.tData(2)(127 downto 80)  := (others => '0');
+               if (r.announce = '1') then
+                  -- Announcement: sender IP ours
+                  v.tData(1)(127 downto 96) := localIp;
+                  v.announce                := '0';
+               else
+                  -- Probe: sender IP 0.0.0.0
+                  v.tData(1)(127 downto 96) := (others => '0');
+                  v.probeCnt                := r.probeCnt - 1;
+                  v.probeTimer              := probeMs;
+                  v.msCnt                   := 0;  -- Restart the prescaler: a full probeMs to the next probe
+               end if;
+               -- Next state
+               v.state := TX_S;
             else
                -- Increment the counter
                if r.reqCnt = (CLIENT_SIZE_G-1) then
@@ -151,9 +246,9 @@ begin
                   -- Check if localhost
                   if localIp = arpReqMasters(r.reqCnt).tData(31 downto 0) then
                      -- ACK the request
-                     v.arpReqSlaves(r.ackCnt).tReady              := '1';
-                     v.arpAckMasters(r.ackCnt).tValid             := '1';
-                     v.arpAckMasters(r.ackCnt).tData(47 downto 0) := localMac;
+                     v.arpReqSlaves(r.reqCnt).tReady              := '1';
+                     v.arpAckMasters(r.reqCnt).tValid             := '1';
+                     v.arpAckMasters(r.reqCnt).tData(47 downto 0) := localMac;
                   else
                      v.tData(0)(47 downto 0)    := BROADCAST_MAC_C;
                      v.tData(0)(95 downto 48)   := localMac;
@@ -239,6 +334,18 @@ begin
                and (r.tData(1)(15 downto 0) = PROTOCOL_TYPE_C)  -- Check for valid Protocol type
                and (r.tData(1)(23 downto 16) = HARDWWARE_LEN_C)  -- Check for valid Hardware Length
                and (r.tData(1)(31 downto 24) = PROTOCOL_LEN_C) then  -- Check for valid Protocol Length
+               if PROBE_EN_G and (localIp /= 0) and (r.tData(1)(95 downto 48) /= localMac) then
+                  -- Another MAC using our IP address as sender: conflict (RFC 5227 section 2.4)
+                  if (r.tData(1)(127 downto 96) = localIp) then
+                     v.conflict    := '1';
+                     v.conflictMac := r.tData(1)(95 downto 48);
+                     v.conflictCnt := r.conflictCnt + 1;
+                  -- Another MAC probing for our IP address (RFC 5227 section 2.1.1)
+                  elsif (r.tData(1)(127 downto 96) = 0) and (r.tData(2)(79 downto 48) = localIp)
+                     and (r.tData(1)(47 downto 32) = ARP_REQ_C) then
+                     v.probed := '1';
+                  end if;
+               end if;
                -- Check OP-CODE = ARP Request
                if (r.tData(1)(47 downto 32) = ARP_REQ_C) then
                   -- Check if the target IP address matches local address
@@ -310,9 +417,32 @@ begin
       ----------------------------------------------------------------------
       end case;
 
+      -- Probe and announce requests (none without an IP address): after the
+      -- state machine, so a request on the cycle a probe or an announcement
+      -- is launched is not overwritten
+      if (probeReq = '1') and (localIp /= 0) then
+         v.probeCnt   := probeNum;
+         v.probeTimer := (others => '0');
+      end if;
+      if (announceReq = '1') and (localIp /= 0) then
+         v.announce := '1';
+      end if;
+
       -- Combinatorial outputs before the reset
       arpReqSlaves <= v.arpReqSlaves;
       ibArpSlave   <= v.ibArpSlave;
+
+      -- Conflict detection and probing not built
+      if not PROBE_EN_G then
+         v.msCnt       := REG_INIT_C.msCnt;
+         v.probeCnt    := REG_INIT_C.probeCnt;
+         v.probeTimer  := REG_INIT_C.probeTimer;
+         v.announce    := REG_INIT_C.announce;
+         v.conflict    := REG_INIT_C.conflict;
+         v.probed      := REG_INIT_C.probed;
+         v.conflictMac := REG_INIT_C.conflictMac;
+         v.conflictCnt := REG_INIT_C.conflictCnt;
+      end if;
 
       -- Reset
       if (RST_ASYNC_G = false and rst = RST_POLARITY_G) then
@@ -325,6 +455,11 @@ begin
       -- Registered Outputs
       arpAckMasters <= r.arpAckMasters;
       obArpMaster   <= r.txArpMaster;
+      probeBusy     <= toSl((r.probeCnt /= 0) or (r.probeTimer /= 0));  -- until probeMs after the last probe
+      conflict      <= r.conflict;
+      probed        <= r.probed;
+      conflictMac   <= r.conflictMac;
+      conflictCnt   <= r.conflictCnt;
 
    end process comb;
 
