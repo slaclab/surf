@@ -169,6 +169,48 @@ For substantial feature work, debug efforts, refactors, or multi-step investigat
 
 Each task directory should include enough context for another contributor to resume without reconstructing the work from chat history. Capture the goal, current status, decisions made, files or modules involved, validation run, open risks, and next steps. Keep large logs, generated output, and simulator artifacts out of `docs/plans`; summarize them and link to durable locations instead.
 
+## Commit Messages And PR Titles
+
+Use concise, plain-language commit subjects and PR titles that describe the
+change. Do not use Conventional Commits prefixes such as `fix(rssi):`, `feat:`,
+or `docs:`. For example, use `Fix RSSI receive timeout handling`. Name the
+affected subsystem naturally when it helps the reader. Keep commit bodies
+brief and include only useful context about why the change was needed.
+
 ## Pull Requests
 
-When preparing pull request text, follow the repository template at [.github/pull_request_template.md](.github/pull_request_template.md). PRs should generally target the `pre-release` branch unless the user or maintainer specifies a different base. Keep the `Description` clean and release-note ready; the template notes that blank descriptions are not accepted and that this text feeds release notes. Use `Details`, `JIRA`, and `Related` only when they add useful context.
+Follow the repository template at
+[.github/pull_request_template.md](.github/pull_request_template.md). PRs should
+generally target `pre-release` unless the user or maintainer specifies a
+different base.
+
+- Keep `Description` concise, human readable, and ready for release notes.
+  It is required and feeds the release notes. Start with the problem or need,
+  then explain what changes for the user or design. One or two sentences are
+  usually enough; use a short list only for distinct changes.
+- For bug fixes, briefly describe the triggering condition, incorrect behavior,
+  and corrected behavior. Avoid vague descriptions such as "improve robustness".
+- Call out changes to public interfaces, register maps, defaults, or dependencies,
+  including any action downstream users must take.
+- Describe the final change for someone who has not followed the development
+  conversation. Include implementation details only when they help a reviewer
+  understand the behavior or a significant tradeoff. Omit work logs,
+  file-by-file summaries, and routine tool output.
+- Relevant tests are expected to have been run before requesting review.
+  Do not add routine `Validation` or `Testing` sections, lists of passing tests,
+  or command transcripts unless explicitly requested. Do state validation that
+  CI cannot show, such as hardware tests (board, firmware target, and what was
+  exercised), in `Details`. This is a reporting convention; the testing
+  requirements above still apply.
+- Call out relevant tests that were not run, why they were not run, and what
+  remains unverified. Also disclose unresolved failures or known limitations.
+  Put these exceptions in `Details` so reviewers can assess the remaining risk.
+- Use `Details` only for useful review context that does not belong in release
+  notes, such as testing gaps, compatibility concerns, or significant design
+  decisions. Use `Related` for applicable GitHub issue and pull request links.
+  Remove unused optional sections.
+- Use `Closes #NNN` only when the PR fully resolves the issue. Use
+  `Related to #NNN` for partial work or context. GitHub only auto-closes issues
+  from PRs that target the default branch (`main`), so for PRs into
+  `pre-release` the keyword does not close anything: close the issue manually
+  once the fix is merged.
