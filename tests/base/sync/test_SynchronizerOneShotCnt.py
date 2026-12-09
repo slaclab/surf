@@ -9,15 +9,18 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Sweep a common-clock baseline and an asynchronous-clock rollover
-#   case so the one-shot counter is exercised both in the simple path and at
-#   its counter-width boundary.
+# - Sweep: Sweep a common-clock baseline, an asynchronous-clock rollover
+#   case, and an active-low reset asynchronous-clock case so the one-shot
+#   counter is exercised in the simple path, at its counter-width boundary,
+#   and with RST_POLARITY_G='0' feeding the cross-clock counter FIFO reset.
 # - Stimulus: Generate repeated source pulses until the counter increments
 #   several times and then reaches the rollover or saturation condition,
 #   followed by reset.
 # - Checks: Each synchronized pulse must increment the count once, the
 #   width-limited counter behavior at the top of range must match the design,
-#   and reset must clear the count.
+#   and reset must clear the count. The active-low cross-clock case fails if
+#   the counter FIFO is held in reset by the idle-high wrRst, because cntOut
+#   then never leaves zero.
 # - Timing: Updates are checked only after the pulse has crossed into the
 #   destination domain, and the rollover case is checked exactly at the
 #   boundary cycle rather than by a loose eventual assertion.
@@ -176,6 +179,19 @@ PARAMETER_SWEEP = [
         "async_clock_rollover",
         RST_ASYNC_G="false",
         RST_POLARITY_G="'1'",
+        COMMON_CLK_G="false",
+        IN_POLARITY_G="'1'",
+        OUT_POLARITY_G="'1'",
+        CNT_RST_EDGE_G="true",
+        CNT_WIDTH_G="2",
+        ROLL_OVER_EN="true",
+        WR_CLK_PERIOD_NS="5",
+        RD_CLK_PERIOD_NS="7",
+    ),
+    parameter_case(
+        "active_low_async_clock",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'0'",
         COMMON_CLK_G="false",
         IN_POLARITY_G="'1'",
         OUT_POLARITY_G="'1'",
