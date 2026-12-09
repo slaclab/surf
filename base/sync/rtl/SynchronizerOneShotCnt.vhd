@@ -206,10 +206,11 @@ begin
 
       SyncFifo_Inst : entity surf.SynchronizerFifo
          generic map (
-            TPD_G        => TPD_G,
-            RST_ASYNC_G  => RST_ASYNC_G,
-            COMMON_CLK_G => COMMON_CLK_G,
-            DATA_WIDTH_G => CNT_WIDTH_G)
+            TPD_G          => TPD_G,
+            RST_POLARITY_G => RST_POLARITY_G,
+            RST_ASYNC_G    => RST_ASYNC_G,
+            COMMON_CLK_G   => COMMON_CLK_G,
+            DATA_WIDTH_G   => CNT_WIDTH_G)
          port map (
             -- Asynchronous Reset
             rst    => wrRst,

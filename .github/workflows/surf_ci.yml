@@ -323,6 +323,7 @@ jobs:
               tests/devices/micron/test_DdrSpd.py \
               tests/devices/micron/test_Tse2004av.py \
               tests/devices/silabs/test_Si570.py \
+              tests/devices/test_Pac1954Tmp451.py \
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
               tests/xilinx/eyescan
