@@ -12,23 +12,28 @@
 # - Sweep: LldpEngine through its flat wrapper with beats of 8, 16, 32 and
 #   64 bytes; the LLDPDU builder of the PyRogue device on its own (no
 #   simulator).
-# - Stimulus: registers only over AXI-Lite: the buffer loaded with frames of
+# - Stimulus: registers only over AXI-Lite: the firmware default frame with
+#   no register access after reset; the buffer loaded with frames of
 #   the PyRogue builder (every TLV it supports, an organizationally
 #   specific one included) and with random bytes of lengths around every
-#   beat boundary, 60 bytes and the 512-byte limit;
-#   Enable with short periods, SendNow, disable, phyReady going down and up,
+#   beat boundary, 60 bytes and the 512-byte limit, sent with UserFrame;
+#   UserFrame toggled at random times while sending; Enable with short
+#   periods and PeriodMs = 0, SendNow, disable, phyReady going down and up,
 #   a sink stalling at random.
 # - Checks: every frame decoded from IEEE 802.1AB (independent decoder, and
 #   scapy's when importable, for the builder): destination 01:80:C2:00:00:0E,
 #   source our MAC, EtherType 0x88CC, TLVs equal to the builder's, mandatory
 #   TLVs first, zeros after the End TLV and up to 60 bytes, frame length
-#   max(Length, 60), buffer bytes past Length zero; frames start PeriodMs
+#   max(Length, 60), buffer bytes past Length zero; the default frame
+#   (chassis and port ID our MAC, TTL 120, build string and git hash of
+#   the compiled ruckus.BuildInfoPkg) right after reset, every frame either
+#   the default or the buffer one, never a mix; frames start PeriodMs
 #   ticks apart (exactly, once in step with the ticks), the first one right
 #   after Enable; nothing
-#   while disabled or the link is down (SendNow dropped), one frame right
-#   at link up; TxCount; SOF on the first beat, no gap inside a frame;
-#   register reset values, field widths, buffer read back with byte
-#   strobes, DECERR outside the map.
+#   while disabled, with PeriodMs = 0 (SendNow still sends one) or the link
+#   down (SendNow dropped), one frame right at link up; TxCount; SOF on the
+#   first beat, no gap inside a frame; register reset values, field widths,
+#   buffer read back with byte strobes, DECERR outside the map up to 4 KiB.
 # - Timing: CLK_HZ_G = 64 kHz, so the internal 1 ms tick comes every 64
 #   cycles; periods of 1 to 3 ms.
 
@@ -37,6 +42,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import random
+import re
 import sys
 import types
 from pathlib import Path
@@ -49,6 +55,7 @@ from cocotbext.axi import AxiLiteBus, AxiLiteMaster, AxiResp
 
 from tests.axi.utils import axil_read_u32, axil_write_u32
 from tests.common.regression_utils import (
+    BUILD_SRC_ROOT,
     env_int,
     hdl_parameters_from,
     parameter_case,
@@ -66,6 +73,7 @@ ORG_INFO = "LldpEngine: Vivado v2025.1, Built Thu Dec  3 12:00:00 PST 2026"
 TICK = 64                       # cycles per ms (CLK_HZ_G = 64 * 1000)
 
 CTRL, PERIOD, LENGTH, TX_COUNT, BUFFER = 0x000, 0x004, 0x008, 0x00C, 0x200
+ENABLE, SEND_NOW, USER_FRAME = 1, 2, 4      # Ctrl bits
 
 
 def load_builder():
@@ -136,6 +144,35 @@ def check_lldp(frame: bytes, ref: bytes):
     assert frame[14 + end:] == bytes(len(frame) - 14 - end), "non-zero bytes after the End TLV"
 
 
+def build_info():
+    """Build string and git hash of the compiled ruckus.BuildInfoPkg."""
+    text = (BUILD_SRC_ROOT / "ruckus" / "BuildInfoPkg.vhd").read_text()
+    info = bytes.fromhex(re.search(r'BUILD_INFO_C\s*:\s*BuildInfoType\s*:=\s*x"([0-9A-Fa-f]{560})"', text).group(1))
+    git_hash, build = info[:20], info[24:]            # git hash, firmware version, build string
+    return build.split(b"\0")[0][:255], git_hash
+
+
+def default_frame():
+    """The firmware default frame (header placeholder included)."""
+    mac = mac_bytes(FPGA_MAC)
+    build, git_hash = build_info()
+    return bytes(14) + (bytes([0x02, 0x07, 4]) + mac +                  # chassis ID, MAC address
+                        bytes([0x04, 0x07, 3]) + mac +                  # port ID, MAC address
+                        bytes([0x06, 0x02, 0, 120]) +                   # TTL
+                        bytes([0x0C, len(build)]) + build +             # system description
+                        bytes([0xFE, 24, 0x08, 0x00, 0x56, 1]) + git_hash +  # SLAC OUI, git hash
+                        bytes([0, 0]))                                  # end
+
+
+def check_default(frame: bytes):
+    """The firmware default frame, build string and git hash included."""
+    check_lldp(frame, default_frame())
+    build, git_hash = build_info()
+    tlvs, _ = decode_tlvs(frame[14:])
+    assert build and (6, build) in tlvs, "build string missing"
+    assert (127, bytes([0x08, 0x00, 0x56, 1]) + git_hash) in tlvs, "git hash missing"
+
+
 # --------------------------------------------------------------------------
 # Bench
 # --------------------------------------------------------------------------
@@ -149,7 +186,7 @@ class Bench:
         self.starts: list[int] = []          # cycle of the first beat of every frame
         cocotb.start_soon(Clock(dut.clk, 6.4, unit="ns").start())
         dut.rst.value = 1
-        dut.phyReady.value = 1
+        dut.phyReady.value = 0                # link up after the reset, see start()
         dut.localMac.value = int.from_bytes(mac_bytes(FPGA_MAC), "little")
         dut.mMacTReady.value = 0
         self.p_stall, self.seed = p_stall, seed
@@ -170,13 +207,19 @@ class Bench:
             except ValueError:
                 pass
 
-    async def start(self):
-        """Reset, then the sink (nothing left over from the previous test)."""
+    async def start(self, user: bool = True):
+        """Reset, then the sink (nothing left over from the previous test).
+        user: disable and select the buffer (UserFrame), then the link up;
+        otherwise phyReady is left as set before."""
         await ClockCycles(self.clk, 10)
         self.sink = FrameSink(self.dut, self.clk, "mMac", self.width, p_stall=self.p_stall, no_gaps=True,
                               rng=random.Random(self.seed + 1))
         self.dut.rst.value = 0
+        self.t_rst = self.cycle
         await ClockCycles(self.clk, 10)
+        if user:
+            await self.wr(CTRL, USER_FRAME)
+            self.dut.phyReady.value = 1
 
     async def rd(self, addr):
         return await axil_read_u32(self.axil, addr)
@@ -211,12 +254,16 @@ def full_frame():
 @cocotb.test()
 async def lldp_registers_test(dut):
     bench = Bench(dut)
-    await bench.start()
-    assert [await bench.rd(a) for a in (CTRL, PERIOD, LENGTH, TX_COUNT)] == [0, 30000, 0, 0]
+    await bench.start(user=False)                         # link down: the default frame waits
+    assert [await bench.rd(a) for a in (CTRL, PERIOD, LENGTH, TX_COUNT)] == [ENABLE, 30000, 0, 0]
+    await bench.wr(CTRL, 0)
+    dut.phyReady.value = 1
     await bench.wr(PERIOD, 0xFFFFFFFF)
     await bench.wr(LENGTH, 0xFFFFFFFF)
-    await bench.wr(CTRL, 0xFFFFFFFC)                      # enable and send now bits clear
+    await bench.wr(CTRL, 0xFFFFFFF8)                      # enable, send now and user frame bits clear
     assert [await bench.rd(a) for a in (CTRL, PERIOD, LENGTH)] == [0, 0xFFFF, 0x3FF]
+    await bench.wr(CTRL, USER_FRAME)
+    assert await bench.rd(CTRL) == USER_FRAME
     await bench.wr(PERIOD, 30000)
     await bench.wr(LENGTH, 0)
     # buffer: read back, byte strobes, first and last words
@@ -231,7 +278,7 @@ async def lldp_registers_test(dut):
     # write then read on consecutive cycles (port A shared)
     await bench.wr(BUFFER + 4 * 5, 0x12345678)
     assert await bench.rd(BUFFER + 4 * 5) == 0x12345678
-    for a in (0x010, 0x0FC, 0x1FC):
+    for a in (0x010, 0x0FC, 0x1FC, 0x400, 0x600, 0x7FC, 0xA00, 0xFFC):  # 0x400 up: no alias of the map
         assert (await bench.axil.read(a, 4)).resp == AxiResp.DECERR, f"read {a:#x}"
         assert (await bench.axil.write(a, b"\0\0\0\0")).resp == AxiResp.DECERR, f"write {a:#x}"
     await ClockCycles(dut.clk, 20)
@@ -248,7 +295,7 @@ async def lldp_period_test(dut):
     period = 3
     await bench.wr(PERIOD, period)
     t0 = bench.cycle
-    await bench.wr(CTRL, 1)
+    await bench.wr(CTRL, ENABLE | USER_FRAME)
     frames = await bench.frames(4, cycles=6 * period * TICK)
     for f in frames:
         check_lldp(f, ref)
@@ -257,7 +304,7 @@ async def lldp_period_test(dut):
     gaps = [b - a for a, b in zip(bench.starts, bench.starts[1:])]
     assert (period - 1) * TICK < gaps[0] <= period * TICK, f"first interval {gaps[0]} cycles"
     assert gaps[1:] == [period * TICK] * 2, f"frame spacing {gaps}, expected {period * TICK}"
-    await bench.wr(CTRL, 0)
+    await bench.wr(CTRL, USER_FRAME)
     n = len(bench.sink.frames)
     await ClockCycles(dut.clk, 3 * period * TICK)
     assert len(bench.sink.frames) == n, "frames after disable"
@@ -274,13 +321,13 @@ async def lldp_send_now_test(dut):
     await bench.load(ref)
     await bench.wr(PERIOD, 1)
     for k in range(3):
-        await bench.wr(CTRL, 2)
+        await bench.wr(CTRL, SEND_NOW | USER_FRAME)
         frames = await bench.frames(k + 1)
         check_lldp(frames[-1], ref)
     await ClockCycles(dut.clk, 4 * TICK)
     assert len(bench.sink.frames) == 3
     assert await bench.rd(TX_COUNT) == 3
-    assert await bench.rd(CTRL) == 0
+    assert await bench.rd(CTRL) == USER_FRAME
 
 
 @cocotb.test()
@@ -292,8 +339,8 @@ async def lldp_link_test(dut):
     await bench.load(ref)
     await bench.wr(PERIOD, 2)
     dut.phyReady.value = 0
-    await bench.wr(CTRL, 1)
-    await bench.wr(CTRL, 3)                               # send now, dropped
+    await bench.wr(CTRL, ENABLE | USER_FRAME)
+    await bench.wr(CTRL, ENABLE | SEND_NOW | USER_FRAME)  # send now, dropped
     await ClockCycles(dut.clk, 5 * TICK)
     assert not bench.sink.frames, "a frame sent with the link down"
     dut.phyReady.value = 1
@@ -320,9 +367,9 @@ async def lldp_backpressure_test(dut):
     ref = full_frame()
     await bench.load(ref)
     await bench.wr(PERIOD, 2)
-    await bench.wr(CTRL, 1)
+    await bench.wr(CTRL, ENABLE | USER_FRAME)
     frames = await bench.frames(3, cycles=8 * TICK)
-    await bench.wr(CTRL, 0)
+    await bench.wr(CTRL, USER_FRAME)
     for f in frames:
         check_lldp(f, ref)
 
@@ -342,10 +389,88 @@ async def lldp_lengths_test(dut):
     lengths = sorted(set(lengths))
     for k, n in enumerate(lengths):
         await bench.wr(LENGTH, n)
-        await bench.wr(CTRL, 2)
+        await bench.wr(CTRL, SEND_NOW | USER_FRAME)
         frames = await bench.frames(k + 1)
         check_frame(frames[-1], buf, n)
     assert await bench.rd(TX_COUNT) == len(lengths)
+
+
+@cocotb.test()
+async def lldp_default_frame_test(dut):
+    """No register access: the firmware default frame right after reset,
+    then every PeriodMs; TxCount counts it."""
+    bench = Bench(dut)
+    dut.phyReady.value = 1
+    await bench.start(user=False)
+    frames = await bench.frames(1, cycles=TICK)
+    check_default(frames[0])
+    assert bench.starts[0] - bench.t_rst < 5, f"first frame {bench.starts[0] - bench.t_rst} cycles after reset"
+    assert await bench.rd(TX_COUNT) == 1
+    assert await bench.rd(CTRL) == ENABLE
+    # shorter period: restart with Enable
+    await bench.wr(PERIOD, 1)
+    await bench.wr(CTRL, 0)
+    await bench.wr(CTRL, ENABLE)
+    frames = await bench.frames(4, cycles=5 * TICK)
+    for f in frames:
+        check_default(f)
+    await bench.wr(CTRL, 0)
+
+
+@cocotb.test()
+async def lldp_user_frame_switch_test(dut):
+    """UserFrame toggled at random times while sending: each frame is the
+    default or the buffer one, never a mix; the switch takes effect."""
+    bench = Bench(dut, seed=11)
+    dut.phyReady.value = 1
+    await bench.start(user=False)
+    await bench.frames(1, cycles=TICK)
+    dflt = default_frame()
+    ref = full_frame()
+    assert len(ref) != len(dflt)
+    await bench.load(ref)
+    await bench.wr(PERIOD, 1)
+    await bench.wr(CTRL, 0)                               # restart: the 30000 ms timer runs
+    for k in range(16):
+        await bench.wr(CTRL, ENABLE | (USER_FRAME if k % 2 else 0))
+        await ClockCycles(dut.clk, TICK + bench.rng.randrange(TICK))
+    await bench.wr(CTRL, 0)
+    await ClockCycles(dut.clk, TICK)
+    assert not bench.sink.errors, bench.sink.errors[:3]
+    kinds = []
+    for f in bench.sink.frames:
+        # port ID subtype: 3 (MAC address) in the default frame, 7 in the builder's
+        if f[25] == 3:
+            check_default(f)
+            kinds.append("d")
+        else:
+            check_lldp(f, ref)
+            kinds.append("u")
+    assert "d" in kinds[1:] and "u" in kinds, f"frame kinds {kinds}"
+    assert await bench.rd(TX_COUNT) == len(bench.sink.frames)
+
+
+@cocotb.test()
+async def lldp_period_zero_test(dut):
+    """PeriodMs = 0: no periodic frames, SendNow still sends one; a non-zero
+    period sends right away again."""
+    bench = Bench(dut)
+    await bench.start()
+    ref = full_frame()
+    await bench.load(ref)
+    await bench.wr(PERIOD, 0)
+    await bench.wr(CTRL, ENABLE | USER_FRAME)
+    await ClockCycles(dut.clk, 4 * TICK)
+    assert await bench.rd(TX_COUNT) == 0
+    await bench.wr(CTRL, ENABLE | SEND_NOW | USER_FRAME)
+    check_lldp((await bench.frames(1))[0], ref)
+    await ClockCycles(dut.clk, 4 * TICK)
+    assert len(bench.sink.frames) == 1 and await bench.rd(TX_COUNT) == 1
+    await bench.wr(PERIOD, 2)
+    frames = await bench.frames(3, cycles=5 * TICK)
+    for f in frames:
+        check_lldp(f, ref)
+    await bench.wr(CTRL, USER_FRAME)
 
 
 PARAMETER_SWEEP = [

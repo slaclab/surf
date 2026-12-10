@@ -2,9 +2,11 @@
 # Title      : PyRogue LLDP transmitter (ethernet/LldpEngine/rtl/LldpEngine.vhd)
 #-----------------------------------------------------------------------------
 # Description:
-# Register map of LldpEngine and an LLDPDU builder (IEEE 802.1AB). The
-# firmware sends the frame buffer as is after replacing bytes 0-13 with the
-# Ethernet header, so the frames built here start with 14 placeholder bytes.
+# Register map of LldpEngine and an LLDPDU builder (IEEE 802.1AB). After
+# reset the firmware sends its own default frame (build string and git hash);
+# with UserFrame it sends the frame buffer as is after replacing bytes 0-13
+# with the Ethernet header, so the frames built here start with 14
+# placeholder bytes.
 #-----------------------------------------------------------------------------
 # This file is part of the 'SLAC Firmware Standard Library'. It is subject to
 # the license terms in the LICENSE.txt file found in the top-level directory
@@ -119,20 +121,22 @@ def frameWords(frame):
 
 
 class LldpEngine(pr.Device):
-    """LLDP transmitter (LldpEngine.vhd): sends the frame buffer every
-    PeriodMs while Enable and phyReady, and on SendNow."""
+    """LLDP transmitter (LldpEngine.vhd): sends the firmware default frame
+    (or the frame buffer with UserFrame) every PeriodMs while Enable and
+    phyReady, and on SendNow."""
 
     def __init__(self, **kwargs):
         super().__init__(description='LLDP transmitter (IEEE 802.1AB)', **kwargs)
 
         self.add(pr.RemoteVariable(
             name        = 'Enable',
-            description = 'Send the frame every PeriodMs (the first one right away) while the link is up',
+            description = 'Send the frame every PeriodMs (the first one right away) while the link is up (on after reset)',
             offset      = 0x000,
             bitSize     = 1,
             bitOffset   = 0,
             mode        = 'RW',
             base        = pr.Bool,
+            groups      = ['NoConfig'],  # only valid together with Buffer, which is not in the config
         ))
 
         self.add(pr.RemoteCommand(
@@ -145,8 +149,20 @@ class LldpEngine(pr.Device):
         ))
 
         self.add(pr.RemoteVariable(
+            name        = 'UserFrame',
+            description = ('Send the Buffer (Length bytes) instead of the firmware default frame '
+                           '(chassis and port ID our MAC, build string, git hash); taken between frames'),
+            offset      = 0x000,
+            bitSize     = 1,
+            bitOffset   = 2,
+            mode        = 'RW',
+            base        = pr.Bool,
+            groups      = ['NoConfig'],  # only valid together with Buffer, which is not in the config
+        ))
+
+        self.add(pr.RemoteVariable(
             name        = 'PeriodMs',
-            description = 'Interval between frames (ms)',
+            description = 'Interval between frames (ms); 0: no periodic frames (SendNow still sends one)',
             offset      = 0x004,
             bitSize     = 16,
             mode        = 'RW',
@@ -154,10 +170,11 @@ class LldpEngine(pr.Device):
 
         self.add(pr.RemoteVariable(
             name        = 'Length',
-            description = 'Frame length in bytes, Ethernet header included (at most 512; shorter than 60: zero padded)',
+            description = 'Frame length in bytes, Ethernet header included (at most 512; shorter than 60: zero padded), with UserFrame',
             offset      = 0x008,
             bitSize     = 10,
             mode        = 'RW',
+            groups      = ['NoConfig'],  # only valid together with Buffer, which is not in the config
         ))
 
         self.add(pr.RemoteVariable(
@@ -184,12 +201,18 @@ class LldpEngine(pr.Device):
         ))
 
     def loadFrame(self, frame):
-        """Write a frame (from lldpFrame) into the buffer and set Length."""
+        """Write a frame (from lldpFrame) into the buffer, set Length and
+        UserFrame. The periodic transmit is paused during the update so that
+        a frame cannot go out with a mix of old and new bytes."""
         if len(frame) > BUF_BYTES:
             raise ValueError(f'LLDP frame of {len(frame)} bytes, at most {BUF_BYTES}')
+        enable = self.Enable.get()
+        self.Enable.set(False)
         words = frameWords(frame)
         self.Buffer.set(words + [0] * (BUF_BYTES // 4 - len(words)))
         self.Length.set(len(frame))
+        self.UserFrame.set(True)
+        self.Enable.set(enable)
 
     def configure(self, chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDesc=None,
                   mgmtIp=None, orgTlvs=None, periodMs=30000, enable=True):
