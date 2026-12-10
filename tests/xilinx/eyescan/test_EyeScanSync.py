@@ -43,6 +43,19 @@
 #   eye whose samples still follow the data keeps its CLOSED result and one
 #   reset. A re-arm that is aborted during the wait, or hits a failing DRP
 #   write, leaves ES_EYE_SCAN_EN and ES_ERRDET_EN set.
+#   On the GTHE4 model (UltraScale+ GTH) the activation forces the eye-scan 4T
+#   clock phase of DRP word 0x094 (clkPhaseInStep names the ES_CLK_PHASE_SEL
+#   value that is in step, as UG576 Table 4-20 describes and a KU15P lane
+#   showed): an out-of-step lane is realigned without a reset under Never, the
+#   other value is tried when the first stays out of step, an in-step lane is
+#   forced too, a lane no value brings in step keeps the two-cause warning and
+#   gets its bits back, the resets still follow under Auto, the choice reaches
+#   the activation result, the saved meta and the message, the bits return to
+#   the phase detector with the other registers, and the other families report
+#   no bits and force nothing. A link drop whose relock lands the data path on
+#   the other phase (ZCU102 lanes 2 and 3) is followed by a new choice and the
+#   scan stays OK; a phase that changes with no drop seen is caught after the
+#   last point and named in the CLOSED warning.
 # - Timing: countReads=1 and a zero settle keep the emulated runs short; the
 #   model steps on status reads, so no test waits on real hardware time.
 
@@ -287,7 +300,8 @@ def test_never_does_not_reset_an_out_of_step_sampler_and_the_probe_is_closed_wit
     assert res.status is ScanStatus.CLOSED, res.message
     assert OUT_OF_STEP in res.message and LINK_DOWN in res.message and 'Never' in res.message
     assert hook.pulses == 0 and not res.resetCalled and res.resets == 0
-    assert model.runs == 1
+    # GTHE4 adds the two forced clock phase runs and the run after the bits were put back
+    assert model.runs == (4 if model.FAMILY == 'GTHE4' else 1)
     assert model.getField(gt.ES_CONTROL) == 0
 
 
@@ -426,3 +440,210 @@ def test_a_failing_write_inside_the_rearm_leaves_both_enables_set(rig, monkeypat
     assert 'RuntimeError' in res.message and 'injected DRP failure' in res.message
     assert res.rearms == 1
     assert model.getField(gt.ES_EYE_SCAN_EN) == 1 and model.getField(gt.ES_ERRDET_EN) == 1
+
+
+# ----------------------------------------------------------------------
+# UltraScale+ GTH: the eye-scan 4T clock phase realigns the sampler without a reset
+# ----------------------------------------------------------------------
+@pytest.fixture
+def gthe4():
+    roots = []
+
+    def make(hookKw=None, **kw):
+        kw.setdefault('requireReset', True)
+        kw.setdefault('berFn', gauss)
+        kw.setdefault('countReads', 1)
+        root, gt, model = makeGthe4Root(**kw)
+        roots.append(root)
+        hook = Hook(model, **(hookKw or {}))
+        gt.EyeScan.setRxReset(hook.pulse, hook.ready, settle=0.0, fallWait=0.05, timeout=0.5)
+        return gt, model, hook
+
+    yield make
+    for root in roots:
+        root.stop()
+
+
+def flipPhase(model):
+    """The relock behind a drop lands the data path on the other eye-scan 4T clock phase."""
+    model.clkPhaseInStep = 1 - model.clkPhaseInStep
+
+
+def armed(gt, model, desynced):
+    """A lane whose sampler came alive through an earlier reset with the enables set, in or out of step."""
+    model.setField(gt.ES_ERRDET_EN, 1)
+    model.setField(gt.ES_EYE_SCAN_EN, 1)
+    model.activate()
+    model.desynced = desynced
+
+
+def phaseBits(gt, model):
+    return model.getField(gt.USE_PCS_CLK_PHASE_SEL), model.getField(gt.ES_CLK_PHASE_SEL)
+
+
+def phasesTried(res):
+    return [trial['esClkPhaseSel'] for trial in res.activation.clkPhaseTrials]
+
+
+def test_a_gthe4_lane_out_of_step_is_realigned_by_the_forced_clock_phase_under_never(gthe4):
+    # KU15P lane 0 of a MicrowaveMuxBpEthGen2 carrier: the configuration's one reset left the sampler two UI
+    # off, and policy Never may not reset it
+    gt, model, hook = gthe4(clkPhaseInStep=1)
+    armed(gt, model, desynced=True)
+    before = seedWords(model, gt)
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, resetPolicy=ResetPolicy.Never, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    assert hook.pulses == 0 and res.activation.resets == 0 and res.activation.syncWarning == ''
+    assert res.activation.clkPhaseSel == 1
+    # The complement of the readback (0) is tried first and was in step
+    assert phasesTried(res) == [1]
+    assert 'ES_CLK_PHASE_SEL=1' in res.activation.message
+    # The phase bits go back to the deserializer phase detector with the other registers
+    assert phaseBits(gt, model) == (0, 0) and seedWords(model, gt) == before
+
+
+def test_the_other_clock_phase_is_tried_when_the_first_stays_out_of_step(gthe4):
+    gt, model, hook = gthe4(clkPhaseInStep=0)
+    armed(gt, model, desynced=True)
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, resetPolicy=ResetPolicy.Never, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    assert res.activation.clkPhaseSel == 0 and hook.pulses == 0
+    assert phasesTried(res) == [1, 0]
+    first, second = res.activation.clkPhaseTrials
+    assert first['errors'] == ERROR_MAX
+    assert second['errors'] < ERROR_MAX and second['samples'] == SAMPLE_MAX
+
+
+def test_an_in_step_gthe4_lane_still_scans_under_a_forced_clock_phase(gthe4):
+    # UG576 Table 4-20: the phase detector may switch inside a scan, so the phase is forced on every activation
+    gt, model, hook = gthe4(clkPhaseInStep=1)
+    armed(gt, model, desynced=False)
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, resetPolicy=ResetPolicy.Never, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    assert res.activation.clkPhaseSel == 1 and phasesTried(res) == [1]
+
+
+def test_a_gthe4_lane_that_no_clock_phase_brings_in_step_scans_to_closed_with_the_warning(gthe4):
+    # The bits have no effect and the alignment stays out of step: a dead link, or a lane the phase does not
+    # explain. Policy Never has nothing else, so the two-cause warning stands and the bits are put back
+    gt, model, hook = gthe4(clkPhaseInStep=None)
+    armed(gt, model, desynced=True)
+    before = seedWords(model, gt)
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, resetPolicy=ResetPolicy.Never, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.CLOSED, res.message
+    assert OUT_OF_STEP in res.message and LINK_DOWN in res.message
+    assert 'forcing the eye-scan 4T clock phase did not bring it in step' in res.message
+    assert 'ES_CLK_PHASE_SEL=1' in res.message and 'ES_CLK_PHASE_SEL=0' in res.message
+    assert res.activation.clkPhaseSel is None and phasesTried(res) == [1, 0]
+    assert hook.pulses == 0
+    assert phaseBits(gt, model) == (0, 0) and seedWords(model, gt) == before
+
+
+def test_under_auto_the_resets_follow_when_no_clock_phase_is_in_step(gthe4):
+    # The activation reset leaves the sampler out of step and the bits do nothing: the plain retry realigns
+    # it, and the forced phase is then kept as on any in-step lane
+    gt, model, hook = gthe4(clkPhaseInStep=None, desyncResets={1})
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    assert hook.pulses == res.activation.resets == 2 and res.activation.syncWarning == ''
+    assert phasesTried(res) == [1, 0, 1]
+    assert res.activation.clkPhaseSel == 1
+    assert 'after 2 RX resets' in res.activation.message
+
+
+def test_the_forced_clock_phase_reaches_the_saved_meta_and_the_state(gthe4, tmp_path):
+    gt, model, hook = gthe4(clkPhaseInStep=1)
+    armed(gt, model, desynced=True)
+    state = gt.EyeScan.readState()
+    assert (state.usePcsClkPhaseSel, state.esClkPhaseSel) == (0, 0)
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, resetPolicy=ResetPolicy.Never, probeWindow=WINDOW)
+    outcome = gt.EyeScan.save(res, str(tmp_path), png=False)
+
+    assert outcome.errors == []
+    _, meta = loadResult(outcome.npzPath)
+    assert meta['activation']['clkPhaseSel'] == 1
+    assert meta['activation']['clkPhaseTrials'][0]['esClkPhaseSel'] == 1
+    assert 'ES_CLK_PHASE_SEL=1' in meta['activation']['message']
+    state = gt.EyeScan.readState()
+    assert (state.usePcsClkPhaseSel, state.esClkPhaseSel) == (0, 0)
+
+
+def test_families_without_the_clock_phase_bits_report_none_and_force_nothing(rig):
+    gt, model, hook = rig()
+    state = gt.EyeScan.readState()
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    if model.FAMILY == 'GTHE4':
+        assert (state.usePcsClkPhaseSel, state.esClkPhaseSel) == (0, 0)
+        assert res.activation.clkPhaseSel == 1 and phasesTried(res) == [1]
+    else:
+        assert state.usePcsClkPhaseSel is None and state.esClkPhaseSel is None
+        assert res.activation.clkPhaseSel is None and res.activation.clkPhaseTrials == []
+        assert 'clock phase' not in res.activation.message
+
+
+def test_a_drop_that_moves_the_data_path_to_the_other_phase_is_followed_and_the_scan_stays_ok(gthe4):
+    # ZCU102 lanes 2 and 3: a relock without any GT reset came up on the other phase. Ready call 3 is the drop
+    # seen before the second bathtub point; the recovery's centre run is out of step on the forced phase
+    gt, model, hook = gthe4(clkPhaseInStep=1, hookKw=dict(falseCalls=(3,), onDrop=flipPhase))
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.OK, res.message
+    assert res.linkDrops == 1 and res.activation.syncWarning == ''
+    # The recovery tries the complement of the forced value (1) first, which is the new phase
+    assert phasesTried(res) == [1, 0]
+    assert res.activation.clkPhaseSel == 0
+    assert model.clkPhaseInStep == 0
+
+
+def test_a_phase_change_with_no_drop_seen_is_named_after_the_last_point(gthe4):
+    # The data path relocks inside one point, between two ready reads: every later point is out of step and
+    # the centre run after the last point is in step only on the other phase
+    gt, model, hook = gthe4(clkPhaseInStep=1)
+    ends = []
+
+    def onState(name):
+        if name == 'END':
+            ends.append(name)
+            if len(ends) == 6:
+                flipPhase(model)
+
+    model.onState = onState
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.CLOSED, res.message
+    warning = res.activation.syncWarning
+    assert 'in step only on the other eye-scan 4T clock phase' in warning
+    assert 'ES_CLK_PHASE_SEL=0 now, 1 during the scan' in warning
+    assert 'relocked during the scan' in warning and warning in res.message
+    assert phasesTried(res) == [1, 0]
+    assert res.activation.clkPhaseSel == 0
+
+
+def test_a_lane_that_no_phase_brings_in_step_after_a_drop_keeps_the_two_cause_warning(gthe4):
+    # The drop leaves the sampler out of step and the bits have no effect: the two causes stand, with the trials
+    gt, model, hook = gthe4(clkPhaseInStep=None, hookKw=dict(falseCalls=(3,), desyncOnDrop=True))
+
+    res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW)
+
+    assert res.status is ScanStatus.CLOSED, res.message
+    warning = res.activation.syncWarning
+    assert OUT_OF_STEP in warning and LINK_DOWN in warning and 'after the link returned from a drop' in warning
+    assert 'forcing the eye-scan 4T clock phase did not bring it in step' in warning
+    # The activation's trial, then the recovery's two: the complement of the forced value first
+    assert phasesTried(res) == [1, 0, 1]

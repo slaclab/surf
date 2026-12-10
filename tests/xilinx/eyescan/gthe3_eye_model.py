@@ -121,6 +121,13 @@ class Gthe3EyeModel(rim.Slave):
         A run that reaches END by itself holds this many samples instead of
         65535, as the C1100 GTYE4 lanes without a link measured; the run that
         a cleared RUN stops is unchanged.
+    clkPhaseInStep : int or None
+        What the eye-scan 4T clock phase bits of DRP word 0x094 do when the
+        driver has them: with USE_PCS_CLK_PHASE_SEL set the sampler is in step
+        if and only if ES_CLK_PHASE_SEL equals this value, whatever alignment
+        was drawn (UG576 Table 4-20, as a KU15P GTHE4 lane behaved); None
+        leaves the bits without effect, as on a family whose user guide lists
+        them as reserved.
     """
 
     FAMILY = 'GTHE3'
@@ -128,7 +135,7 @@ class Gthe3EyeModel(rim.Slave):
     def __init__(self, requireReset=True, countReads=3, zeroSamples=False,
                  stuckStatus=None, onState=None, berFn=None, seed=1, stuckIgnoresRun=False,
                  eyeFn=None, slowFrom=None, slowReads=0, desyncResets=(), resetMode='table',
-                 enableDraws=(), endSamples=None):
+                 enableDraws=(), endSamples=None, clkPhaseInStep=None):
         super().__init__(4, 4)
         self.words = {}
         self.reads = 0
@@ -151,6 +158,7 @@ class Gthe3EyeModel(rim.Slave):
         self.resetMode = resetMode
         self.enableDraws = list(enableDraws)
         self.endSamples = endSamples
+        self.clkPhaseInStep = clkPhaseInStep
         self.enableSets = 0      # control word writes that set both enables from not both set
         self.desynced = False    # out of step with the data sampler
         self.rng = np.random.default_rng(seed)
@@ -277,11 +285,21 @@ class Gthe3EyeModel(rim.Slave):
             dataW  = fieldOf(gt.RX_DATA_WIDTH),
             intW   = fieldOf(gt.RX_INT_DATAWIDTH),
             rxOut  = fieldOf(gt.RXOUT_DIV),
+            # The eye-scan 4T clock phase bits, on the drivers that name them
+            usePcs = fieldOf(gt.USE_PCS_CLK_PHASE_SEL) if hasattr(gt, 'USE_PCS_CLK_PHASE_SEL') else None,
+            clkSel = fieldOf(gt.ES_CLK_PHASE_SEL) if hasattr(gt, 'ES_CLK_PHASE_SEL') else None,
         )
 
     def _field(self, pos):
         word, lsb, width = pos
         return (self.word(word) >> lsb) & ((1 << width) - 1)
+
+    def outOfStep(self):
+        """True when the offset samples do not follow the data: the drawn alignment, or the forced clock phase."""
+        pos = self._pos
+        if self.clkPhaseInStep is not None and pos.usePcs is not None and self._field(pos.usePcs):
+            return self._field(pos.clkSel) != self.clkPhaseInStep
+        return self.desynced
 
     def _enter(self, name):
         self.state = name
@@ -377,13 +395,14 @@ class Gthe3EyeModel(rim.Slave):
         if self.zeroSamples:
             samples = 0
         errors = 0
+        desynced = self.outOfStep()
         # A clean link counts errors only at the data crossings, the two ends of the UI
-        crossing = (self.eyeFn is None and self.berFn is None and not self.desynced
+        crossing = (self.eyeFn is None and self.berFn is None and not desynced
                     and abs(self._horzCount()) >= self._halfRange())
-        if (self.desynced or self.eyeFn is not None or self.berFn is not None or crossing) and samples:
+        if (desynced or self.eyeFn is not None or self.berFn is not None or crossing) and samples:
             horz = self._horzCount()
             ut = self._field(pos.ut)
-            if self.desynced:
+            if desynced:
                 ber = DESYNC_BER
             elif self.eyeFn is not None:
                 ber = self.eyeFn(horz, self._vertCode(), ut)
