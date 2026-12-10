@@ -48,6 +48,7 @@ entity UdpEngineWrapper is
       ECN_G               : slv(1 downto 0)       := "00";
       COMM_TIMEOUT_G      : positive              := 30;  -- In units of seconds, Client's Communication timeout before re-ARPing or DHCP discover/request
       TTL_G               : slv(7 downto 0)       := x"20";  -- IPv4's Time-To-Live (TTL)
+      ARP_PROBE_EN_G      : boolean               := false;  -- ARP conflict detection and probing registers (0xF80:0xF9F)
       SYNTH_MODE_G        : string                := "inferred");  -- Synthesis mode for internal RAMs
    port (
       -- Local Configurations
@@ -94,6 +95,9 @@ architecture rtl of UdpEngineWrapper is
       igmpIp           : Slv32Array(IGMP_GRP_SIZE-1 downto 0);
       clientRemotePort : Slv16Array(CLIENT_SIZE_G-1 downto 0);
       clientRemoteIp   : Slv32Array(CLIENT_SIZE_G-1 downto 0);
+      arpCmd           : slv(2 downto 0);
+      arpProbeNum      : slv(3 downto 0);
+      arpProbeMs       : slv(15 downto 0);
       axilReadSlave    : AxiLiteReadSlaveType;
       axilWriteSlave   : AxiLiteWriteSlaveType;
    end record;
@@ -107,6 +111,9 @@ architecture rtl of UdpEngineWrapper is
       igmpIp           => IGMP_INIT_G,
       clientRemotePort => (others => (others => '0')),
       clientRemoteIp   => (others => (others => '0')),
+      arpCmd           => (others => '0'),
+      arpProbeNum      => x"3",
+      arpProbeMs       => toSlv(1000, 16),
       axilReadSlave    => AXI_LITE_READ_SLAVE_INIT_C,
       axilWriteSlave   => AXI_LITE_WRITE_SLAVE_INIT_C);
 
@@ -127,6 +134,12 @@ architecture rtl of UdpEngineWrapper is
    signal serverRemoteIp   : Slv32Array(SERVER_SIZE_G-1 downto 0);
    signal dhcpIp           : slv(31 downto 0);
 
+   signal arpProbeBusy   : sl;
+   signal arpConflict    : sl;
+   signal arpProbed      : sl;
+   signal arpConflictMac : slv(47 downto 0);
+   signal arpConflictCnt : slv(31 downto 0);
+
 begin
 
    ------------------
@@ -140,6 +153,7 @@ begin
          PROTOCOL_SIZE_G => 1,
          PROTOCOL_G      => (0 => UDP_C),
          CLIENT_SIZE_G   => CLIENT_SIZE_G,
+         ARP_PROBE_EN_G  => ARP_PROBE_EN_G,
          CLK_FREQ_G      => CLK_FREQ_G,
          DSCP_G          => DSCP_G,
          ECN_G           => ECN_G,
@@ -168,6 +182,17 @@ begin
          arpReqSlaves         => arpReqSlaves,
          arpAckMasters        => arpAckMasters,
          arpAckSlaves         => arpAckSlaves,
+         -- ARP address conflict detection and probing
+         arpProbeReq          => r.arpCmd(0),
+         arpAnnounceReq       => r.arpCmd(1),
+         arpConflictClr       => r.arpCmd(2),
+         arpProbeNum          => r.arpProbeNum,
+         arpProbeMs           => r.arpProbeMs,
+         arpProbeBusy         => arpProbeBusy,
+         arpConflict          => arpConflict,
+         arpProbed            => arpProbed,
+         arpConflictMac       => arpConflictMac,
+         arpConflictCnt       => arpConflictCnt,
          -- Clock and Reset
          clk                  => clk,
          rst                  => rst);
@@ -231,7 +256,8 @@ begin
          clk              => clk,
          rst              => rst);
 
-   comb : process (axilReadMaster, axilWriteMaster, clientRemoteIp,
+   comb : process (arpConflict, arpConflictCnt, arpConflictMac, arpProbeBusy, arpProbed,
+                   axilReadMaster, axilWriteMaster, clientRemoteIp,
                    clientRemotePort, dhcpIp, localMac, r, rst, serverRemoteIp,
                    serverRemotePort) is
       variable v      : RegType;
@@ -239,6 +265,9 @@ begin
    begin
       -- Latch the current value
       v := r;
+
+      -- Reset the strobes
+      v.arpCmd := (others => '0');
 
       -- Determine the transaction type
       axiSlaveWaitTxn(regCon, axilWriteMaster, axilReadMaster, v.axilWriteSlave, v.axilReadSlave);
@@ -265,6 +294,18 @@ begin
       axiSlaveRegisterR(regCon, x"FF8", 0, localMac);
       axiSlaveRegister (regCon, x"FFC", 16, v.ecnFlag);
       axiSlaveRegister (regCon, x"FFC", 18, v.dscpFlag);
+
+      -- ARP address conflict detection and probing (RFC 5227)
+      if ARP_PROBE_EN_G then
+         axiSlaveRegister (regCon, x"F80", 0, v.arpCmd);  -- [0] probe [1] announce [2] clear conflict and probed
+         axiSlaveRegisterR(regCon, x"F84", 0, arpProbeBusy);
+         axiSlaveRegisterR(regCon, x"F84", 1, arpConflict);
+         axiSlaveRegisterR(regCon, x"F84", 2, arpProbed);
+         axiSlaveRegister (regCon, x"F88", 0, v.arpProbeMs);
+         axiSlaveRegister (regCon, x"F8C", 0, v.arpProbeNum);
+         axiSlaveRegisterR(regCon, x"F90", 0, arpConflictCnt);
+         axiSlaveRegisterR(regCon, x"F98", 0, arpConflictMac);  --  big-Endian configuration
+      end if;
 
       -- Closeout the transaction
       axiSlaveDefault(regCon, v.axilWriteSlave, v.axilReadSlave, AXI_RESP_DECERR_C);

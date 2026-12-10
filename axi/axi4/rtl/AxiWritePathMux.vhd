@@ -139,16 +139,18 @@ begin
             v.slaves(conv_integer(r.addrAckNum)).awready := '1';
 
             -- Advance pipeline
-            v.master.awvalid := '1';
-            v.master.awaddr  := selAddr.awaddr;
-            v.master.awid    := selAddr.awid;
-            v.master.awlen   := selAddr.awlen;
-            v.master.awsize  := selAddr.awsize;
-            v.master.awburst := selAddr.awburst;
-            v.master.awlock  := selAddr.awlock;
-            v.master.awprot  := selAddr.awprot;
-            v.master.awcache := selAddr.awcache;
-            v.addrState      := S_LAST_C;
+            v.master.awvalid  := '1';
+            v.master.awaddr   := selAddr.awaddr;
+            v.master.awid     := selAddr.awid;
+            v.master.awlen    := selAddr.awlen;
+            v.master.awsize   := selAddr.awsize;
+            v.master.awburst  := selAddr.awburst;
+            v.master.awlock   := selAddr.awlock;
+            v.master.awprot   := selAddr.awprot;
+            v.master.awcache  := selAddr.awcache;
+            v.master.awqos    := selAddr.awqos;
+            v.master.awregion := selAddr.awregion;
+            v.addrState       := S_LAST_C;
 
          -- Last transfer
          when S_LAST_C =>
