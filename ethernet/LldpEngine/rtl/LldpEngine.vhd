@@ -21,13 +21,17 @@
 -- transmit path, e.g. with an AxiStreamMux next to the IpV4Engine.
 --
 -- Registers (32-bit words, byte offsets, 4 KiB, decoded on address bits 11:0):
---   0x000 Ctrl     RW  [0] enable (reset 1) [1] send now (WO, reads 0)
---                      [2] user frame: send the buffer, not the default frame
+--   0x000 Enable   RW  [0] send every PeriodMs while the link is up (reset
+--                      EN_INIT_G)
 --   0x004 PeriodMs RW  [15:0] ms between frames (30000), 0: no periodic
 --                      frames (send now still sends one)
 --   0x008 Length   RW  [9:0] frame length in bytes, header included (at most
 --                      512), used with user frame
 --   0x00C TxCount  RO  frames sent
+--   0x010 SendNow  WO  [0] send one frame now (reads 0)
+--   0x014 UserFrame RW [0] send the buffer, not the default frame
+--   (each written bit in its own word: a whole-word write of one never
+--   rewrites another)
 --   0x200-0x3FF    RW  frame buffer: byte 4k+i in bits 8i+7:8i of word k
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
@@ -58,6 +62,7 @@ entity LldpEngine is
       RST_POLARITY_G : sl                  := '1';  -- '1' for active HIGH reset, '0' for active LOW reset
       RST_ASYNC_G    : boolean             := false;
       CLK_FREQ_G     : real                := 156.25E+06;  -- In units of Hz
+      EN_INIT_G      : sl                  := '1';  -- Enable after reset ('0': quiet until software sets Enable)
       AXIS_CONFIG_G  : AxiStreamConfigType := EMAC_AXIS_CONFIG_C);
    port (
       -- Local Configuration
@@ -174,7 +179,7 @@ architecture rtl of LldpEngine is
    end record RegType;
 
    constant REG_INIT_C : RegType := (
-      enable         => '1',
+      enable         => EN_INIT_G,
       sendNow        => '0',
       userFrame      => '0',
       periodMs       => toSlv(30000, 16),
@@ -236,11 +241,11 @@ begin
       axiSlaveWaitTxn(regCon, axilWriteMaster, axilReadMaster, v.axilWriteSlave, v.axilReadSlave);
 
       axiSlaveRegister(regCon, x"000", 0, v.enable);
-      axiSlaveRegister(regCon, x"000", 1, v.sendNow);
-      axiSlaveRegister(regCon, x"000", 2, v.userFrame);
       axiSlaveRegister(regCon, x"004", 0, v.periodMs);
       axiSlaveRegister(regCon, x"008", 0, v.length);
       axiSlaveRegisterR(regCon, x"00C", 0, r.txCount);
+      axiSlaveRegister(regCon, x"010", 0, v.sendNow);
+      axiSlaveRegister(regCon, x"014", 0, v.userFrame);
 
       -- Frame buffer (port A): a write lands on the next edge; a read sets
       -- the address and is answered on the next cycle (held meanwhile)

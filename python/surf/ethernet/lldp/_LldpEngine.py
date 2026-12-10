@@ -130,7 +130,8 @@ class LldpEngine(pr.Device):
 
         self.add(pr.RemoteVariable(
             name        = 'Enable',
-            description = 'Send the frame every PeriodMs (the first one right away) while the link is up (on after reset)',
+            description = ('Send the frame every PeriodMs (the first one right away) while the link is up '
+                           '(after reset: EN_INIT_G, on by default)'),
             offset      = 0x000,
             bitSize     = 1,
             bitOffset   = 0,
@@ -142,19 +143,19 @@ class LldpEngine(pr.Device):
         self.add(pr.RemoteCommand(
             name        = 'SendNow',
             description = 'Send the frame once (ignored while the link is down)',
-            offset      = 0x000,
+            offset      = 0x010,  # own word: the strobe never rewrites Enable or UserFrame
             bitSize     = 1,
-            bitOffset   = 1,
-            function    = pr.BaseCommand.toggle,  # strobe next to Enable: 1 then 0, so the shadow never re-sends
+            bitOffset   = 0,
+            function    = pr.BaseCommand.toggle,
         ))
 
         self.add(pr.RemoteVariable(
             name        = 'UserFrame',
             description = ('Send the Buffer (Length bytes) instead of the firmware default frame '
                            '(chassis and port ID our MAC, build string, git hash); taken between frames'),
-            offset      = 0x000,
+            offset      = 0x014,  # own word: setting it never rewrites Enable
             bitSize     = 1,
-            bitOffset   = 2,
+            bitOffset   = 0,
             mode        = 'RW',
             base        = pr.Bool,
             groups      = ['NoConfig'],  # only valid together with Buffer, which is not in the config

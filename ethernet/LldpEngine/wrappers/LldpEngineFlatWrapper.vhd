@@ -2,8 +2,8 @@
 -- Company    : SLAC National Accelerator Laboratory
 -------------------------------------------------------------------------------
 -- Description: Cocotb wrapper of LldpEngine with flat ports: the beat width
--- (MAC_BYTES_G) and the clock frequency (CLK_HZ_G, integer) as scalar
--- generics, the frame stream and the AXI-Lite bus as plain signals.
+-- (MAC_BYTES_G), the clock frequency (CLK_HZ_G, integer) and EN_INIT_G as
+-- scalar generics, the frame stream and the AXI-Lite bus as plain signals.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -27,6 +27,7 @@ entity LldpEngineFlatWrapper is
    generic (
       TPD_G       : time     := 1 ns;
       CLK_HZ_G    : positive := 156250000;
+      EN_INIT_G   : sl       := '1';
       MAC_BYTES_G : positive := 16);
    port (
       clk           : in  sl;
@@ -127,6 +128,7 @@ begin
       generic map (
          TPD_G         => TPD_G,
          CLK_FREQ_G    => real(CLK_HZ_G),
+         EN_INIT_G     => EN_INIT_G,
          AXIS_CONFIG_G => AXIS_CONFIG_C)
       port map (
          localMac        => localMac,
