@@ -36,7 +36,7 @@ TLV_ORG         = 127  # organizationally specific (clause 8.6)
 CHASSIS_ID_MAC = 4      # chassis ID subtype: MAC address
 PORT_ID_LOCAL  = 7      # port ID subtype: locally assigned
 ADDR_FAMILY_IPV4 = 1    # management address subtype (IANA address family)
-IF_NUM_IFINDEX = 2      # interface numbering subtype: ifIndex
+IF_NUM_UNKNOWN = 1      # interface numbering subtype: unknown (interface number 0)
 
 HDR_BYTES = 14          # Ethernet header, filled in by the firmware
 BUF_BYTES = 512         # frame buffer
@@ -99,7 +99,7 @@ def lldpdu(chassisMac, portId, ttl=120, portDesc=None, systemName=None, systemDe
         # address string length (subtype + address), subtype, address,
         # interface numbering subtype, interface number, OID string length
         pdu += lldpTlv(TLV_MGMT_ADDR, bytes([1 + len(addr), ADDR_FAMILY_IPV4]) + addr +
-                       bytes([IF_NUM_IFINDEX]) + bytes(4) + bytes([0]))
+                       bytes([IF_NUM_UNKNOWN]) + bytes(4) + bytes([0]))
     for oui, subtype, info in orgTlvs or []:
         pdu += lldpOrgTlv(oui, subtype, info)
     pdu += lldpTlv(TLV_END, b'')
@@ -125,8 +125,8 @@ class LldpEngine(pr.Device):
     (or the frame buffer with UserFrame) every PeriodMs while Enable and
     phyReady, and on SendNow."""
 
-    def __init__(self, **kwargs):
-        super().__init__(description='LLDP transmitter (IEEE 802.1AB)', **kwargs)
+    def __init__(self, description='LLDP transmitter (IEEE 802.1AB)', **kwargs):
+        super().__init__(description=description, **kwargs)
 
         self.add(pr.RemoteVariable(
             name        = 'Enable',
@@ -163,7 +163,8 @@ class LldpEngine(pr.Device):
 
         self.add(pr.RemoteVariable(
             name        = 'PeriodMs',
-            description = 'Interval between frames (ms); 0: no periodic frames (SendNow still sends one)',
+            description = ('Interval between frames (ms); 0: no periodic frames (SendNow still sends one). '
+                           'A new value is taken when the running interval ends; toggle Enable to apply it now'),
             offset      = 0x004,
             bitSize     = 16,
             mode        = 'RW',

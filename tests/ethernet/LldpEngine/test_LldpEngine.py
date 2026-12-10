@@ -531,7 +531,7 @@ def test_LldpEngine_builder():
               bytes([0x08, 11]) + b"100G port 0" +                   # port description
               bytes([0x0A, 9]) + b"lldp-test" +                      # system name
               bytes([0x0C, 15]) + b"SURF LldpEngine" +             # system description
-              bytes([0x10, 12, 5, 1]) + ip_bytes("10.0.0.10") + bytes([2, 0, 0, 0, 0, 0]) +  # management address
+              bytes([0x10, 12, 5, 1]) + ip_bytes("10.0.0.10") + bytes([1, 0, 0, 0, 0, 0]) +  # management address
               bytes([0xFE, 4 + len(ORG_INFO), 0x08, 0x00, 0x56, 1]) + ORG_INFO.encode() +  # organizationally specific
               bytes([0, 0]))                                         # end
     assert pdu == expect
@@ -573,7 +573,7 @@ def test_LldpEngine_builder():
     assert p[slldp.LLDPDUSystemDescription].description == b"SURF LldpEngine"
     m = p[slldp.LLDPDUManagementAddress]
     assert m.management_address_subtype == 1 and m.management_address == ip_bytes("10.0.0.10")
-    assert m.interface_numbering_subtype == 2 and m.interface_number == 0 and m.object_id == b""
+    assert m.interface_numbering_subtype == 1 and m.interface_number == 0 and m.object_id == b""
     o = p[slldp.LLDPDUGenericOrganisationSpecific]
     assert o.org_code == 0x080056 and o.subtype == 1 and o.data == ORG_INFO.encode()
     assert p.haslayer(slldp.LLDPDUEndOfLLDPDU)

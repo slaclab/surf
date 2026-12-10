@@ -19,7 +19,8 @@
 #   shadow cannot disable the engine; configure() leaves every register at
 #   its RTL offset (Enable, PeriodMs, Length, UserFrame, buffer words);
 #   loadFrame() writes Enable off, buffer, Length, UserFrame, Enable back,
-#   in that order; Enable, UserFrame, Length and Buffer are not in the config.
+#   in that order; Enable, UserFrame, Length and Buffer are not in the config;
+#   the description can be passed like any surf device.
 # - Timing: synchronous memory transactions with a bounded Rogue timeout.
 
 import pytest
@@ -104,6 +105,11 @@ def test_load_frame_pauses_enable(lldp_root, enable):
     assert order == [ENABLE, BUFFER, LENGTH, USER_FRAME, ENABLE], [hex(a) for a in order]
     assert regs.writes[0] == (ENABLE, 0) and regs.writes[-1] == (ENABLE, int(enable))
     assert regs.word(LENGTH) == len(frame) and regs.word(USER_FRAME) == 1
+
+
+def test_description_can_be_overridden():
+    assert LldpEngine(name='A').description == 'LLDP transmitter (IEEE 802.1AB)'
+    assert LldpEngine(name='B', description='LLDP on sfp0').description == 'LLDP on sfp0'
 
 
 def test_config_leaves_out_frame_registers(lldp_root):

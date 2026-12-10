@@ -24,7 +24,8 @@
 --   0x000 Enable   RW  [0] send every PeriodMs while the link is up (reset
 --                      EN_INIT_G)
 --   0x004 PeriodMs RW  [15:0] ms between frames (30000), 0: no periodic
---                      frames (send now still sends one)
+--                      frames (send now still sends one); a new value is
+--                      taken when the running interval ends
 --   0x008 Length   RW  [9:0] frame length in bytes, header included (at most
 --                      512), used with user frame
 --   0x00C TxCount  RO  frames sent
