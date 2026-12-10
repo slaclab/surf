@@ -27,7 +27,8 @@ entity UdpEngineWrapperFlatWrapper is
       RST_POLARITY_G : sl       := '1';
       RST_ASYNC_G    : boolean  := false;
       CLK_FREQ_G     : real     := 4.0;
-      COMM_TIMEOUT_G : positive := 6);
+      COMM_TIMEOUT_G : positive := 6;
+      ARP_PROBE_EN_G : boolean  := false);
    port (
       clk           : in  sl;
       rst           : in  sl;
@@ -244,7 +245,8 @@ begin
          IGMP_G              => false,
          IGMP_GRP_SIZE       => 1,
          CLK_FREQ_G          => CLK_FREQ_G,
-         COMM_TIMEOUT_G      => COMM_TIMEOUT_G)
+         COMM_TIMEOUT_G      => COMM_TIMEOUT_G,
+         ARP_PROBE_EN_G      => ARP_PROBE_EN_G)
       port map (
          localMac        => localMac,
          localIp         => localIp,

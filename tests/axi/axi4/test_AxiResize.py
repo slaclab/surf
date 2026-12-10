@@ -9,26 +9,31 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Use a curated three-case matrix covering equal-width bypass,
-#   32-bit-to-64-bit upsize, and 64-bit-to-32-bit downsize.
+# - Sweep: Use a curated four-case matrix covering equal-width bypass,
+#   32-bit-to-64-bit upsize, 64-bit-to-32-bit downsize, and 128-bit-to-32-bit
+#   (4:1) downsize. Downsize writes also cover partial, sparse, and zero
+#   strobes in single- and multi-beat bursts.
 # - Stimulus: Drive one aligned AXI write burst and one aligned AXI read burst
 #   through the slave port while a downstream AXI RAM model services the
 #   master side of the wrapper.
 # - Checks: Payload bytes must round-trip exactly, the downstream memory image
 #   must match the write payload, and the accepted downstream `AWLEN`/`ARLEN`
-#   values must match the resized beat count for the active widths.
+#   values must match the resized beat count for the active widths. Direct
+#   write checks compare every accepted W beat and its WLAST against the
+#   advertised length, including zero-strobe slices.
 # - Timing: The bench checks accepted downstream transactions after the slave
 #   side bursts complete so the resize logic is measured on actual handshakes,
-#   not only on source intent.
+#   not only on source intent. Direct write checks sample handshakes before
+#   registered TPD updates and verify stable W outputs during periodic stalls.
 
 import os
 
 import cocotb
 import pytest
 from cocotb.clock import Clock
-from cocotb.triggers import with_timeout
+from cocotb.triggers import FallingEdge, with_timeout
 
-from tests.common.regression_utils import sample_after_tpd
+from tests.common.regression_utils import sample_after_delta_cycles, sample_after_tpd
 from cocotbext.axi import AxiBus, AxiMaster, AxiRam
 
 from tests.common.regression_utils import parameter_case, run_surf_vhdl_test
@@ -130,10 +135,94 @@ async def write_read_round_trip_test(dut):
     assert tb.ar_meta[-1] == (address, expected_beats - 1, expected_size)
 
 
+@cocotb.test(skip=int(os.getenv("SLAVE_DATA_BYTES_G", "0")) <= int(os.getenv("MASTER_DATA_BYTES_G", "0")))
+async def partial_strobe_downsize_test(dut):
+    tb = TB(dut)
+    # Drive the write channels directly so WSTRB is independent of AWSIZE.
+    for prefix, fields in (
+        ("S_AXI_", "AWID AWADDR AWLEN AWSIZE AWBURST AWLOCK AWCACHE AWPROT "
+         "AWREGION AWQOS AWVALID WID WDATA WSTRB WLAST WVALID BREADY "
+         "ARID ARADDR ARLEN ARSIZE ARBURST ARLOCK ARCACHE ARPROT ARREGION "
+         "ARQOS ARVALID RREADY"),
+        ("M_AXI_", "AWREADY WREADY BID BRESP BVALID ARREADY RID RDATA RRESP RLAST RVALID"),
+    ):
+        for field in fields.split():
+            getattr(dut, prefix + field).value = 0
+    await tb.reset()
+
+    ratio = tb.slave_bytes // tb.master_bytes
+    full = (1 << tb.slave_bytes) - 1
+    low = (1 << tb.master_bytes) - 1
+    high = low << (tb.slave_bytes - tb.master_bytes)
+    sparse = sum(1 << (i * tb.master_bytes + tb.master_bytes - 1) for i in range(ratio))
+    cases = ((low,), (high,), (0,), (sparse,), (full,), (low, 0, high, 0))
+
+    def active_data(word, strobe):
+        # Only strobed byte lanes have defined write data.
+        return word & sum(0xFF << (8 * i) for i in range(tb.master_bytes) if strobe & (1 << i))
+
+    for stalls in (False, True):
+        for masks in cases:
+            await FallingEdge(dut.axiClk)
+            dut.S_AXI_AWADDR.value = 0x20
+            dut.S_AXI_AWID.value = 3
+            dut.S_AXI_AWLEN.value = len(masks) - 1
+            dut.S_AXI_AWSIZE.value = tb.slave_bytes.bit_length() - 1
+            dut.S_AXI_AWBURST.value = 1
+            dut.S_AXI_AWCACHE.value = 0xF
+            dut.S_AXI_AWVALID.value = 1
+            dut.M_AXI_AWREADY.value = 1
+            await sample_after_delta_cycles(dut.axiClk)
+            assert int(dut.S_AXI_AWREADY.value) == 1
+            assert int(dut.M_AXI_AWVALID.value) == 1
+            assert int(dut.M_AXI_AWLEN.value) == len(masks) * ratio - 1
+            assert int(dut.M_AXI_AWSIZE.value) == tb.master_bytes.bit_length() - 1
+            await FallingEdge(dut.axiClk)
+            dut.S_AXI_AWVALID.value = 0
+
+            words = [int.from_bytes(bytes(0x40 + i + j * tb.slave_bytes
+                                         for i in range(tb.slave_bytes)), "little")
+                     for j in range(len(masks))]
+            expected = [
+                (active_data(word >> (8 * tb.master_bytes * i), mask >> (tb.master_bytes * i)),
+                 (mask >> (tb.master_bytes * i)) & low,
+                 int(j == len(masks) - 1 and i == ratio - 1), 3)
+                for j, (word, mask) in enumerate(zip(words, masks)) for i in range(ratio)
+            ]
+            accepted = 0
+            observed = []
+            held = None
+            # Set inputs between edges and sample handshakes before registered TPD updates.
+            for cycle in range(64):
+                await FallingEdge(dut.axiClk)
+                dut.S_AXI_WVALID.value = int(accepted < len(masks))
+                if accepted < len(masks):
+                    dut.S_AXI_WDATA.value = words[accepted]
+                    dut.S_AXI_WSTRB.value = masks[accepted]
+                    dut.S_AXI_WLAST.value = int(accepted == len(masks) - 1)
+                    dut.S_AXI_WID.value = 3
+                dut.M_AXI_WREADY.value = int(not stalls or cycle % 4 == 3)
+                await sample_after_delta_cycles(dut.axiClk)
+                valid = int(dut.M_AXI_WVALID.value)
+                ready = int(dut.M_AXI_WREADY.value)
+                beat = tuple(int(signal.value) for signal in
+                             (dut.M_AXI_WDATA, dut.M_AXI_WSTRB, dut.M_AXI_WLAST, dut.M_AXI_WID))
+                if held is not None:
+                    assert valid and beat == held, "W output changed while stalled"
+                held = beat if valid and not ready else None
+                if valid and ready:
+                    observed.append((active_data(beat[0], beat[1]), *beat[1:]))
+                if accepted < len(masks) and int(dut.S_AXI_WREADY.value):
+                    accepted += 1
+            assert accepted == len(masks)
+            assert observed == expected, f"masks={masks}, stalls={stalls}: {observed} != {expected}"
+
+
 PARAMETER_SWEEP = [
     parameter_case("equal_width", SLAVE_DATA_BYTES_G="4", MASTER_DATA_BYTES_G="4"),
     parameter_case("upsize", SLAVE_DATA_BYTES_G="4", MASTER_DATA_BYTES_G="8"),
     parameter_case("downsize", SLAVE_DATA_BYTES_G="8", MASTER_DATA_BYTES_G="4"),
+    parameter_case("downsize_4to1", SLAVE_DATA_BYTES_G="16", MASTER_DATA_BYTES_G="4"),
 ]
 
 
