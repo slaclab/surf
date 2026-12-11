@@ -24,6 +24,7 @@ from surf.xilinx.eyescan._EyeScanTypes import EyeScanError
 
 __all__ = [
     'PHASE_RULES',
+    'CLK_PHASE_ROLES',
     'EyeScanFamily',
     'GTHE3',
     'GTHE4',
@@ -38,6 +39,13 @@ __all__ = [
 # 'rate' sets it for every count when the line rate is above the family's rateThresholdGbps
 PHASE_RULES = ('sign', 'rate')
 
+# Optional roles of the eye-scan 4T clock phase bits (DRP word 0x094 of the UltraScale+ GTH):
+# 'usePcsClkPhaseSel' forces the phase, 'esClkPhaseSel' selects it. UG576 v1.7.1 Table 4-20: without the
+# force the deserializer phase detector picks the phase of the eye-scan 4T clock, which can leave the offset
+# sampler two UI from the data sampler (a full error counter at the eye centre) or switch inside a scan, and
+# the remedy is to assert USE_PCS_CLK_PHASE_SEL and determine which value of ES_CLK_PHASE_SEL provides an eye
+CLK_PHASE_ROLES = ('usePcsClkPhaseSel', 'esClkPhaseSel')
+
 
 @dataclass(frozen=True)
 class EyeScanFamily:
@@ -50,7 +58,9 @@ class EyeScanFamily:
     hwVerified : bool
         True once the descriptor has been proven on hardware.
     regs : Mapping[str, str]
-        Role to driver variable name.
+        Role to driver variable name. The roles of ``CLK_PHASE_ROLES`` are
+        optional: a family that declares both has its eye-scan 4T clock phase
+        forced at every activation (see :meth:`hasClkPhase`).
     arrays : Mapping[str, tuple[str, int]]
         Role to (driver variable name, element count) for indexed variables.
         A name containing ``{}`` is formatted with each index 0 to count - 1
@@ -101,6 +111,10 @@ class EyeScanFamily:
     vsCodeMax: int
     defaultWidth: int
     defaultDivider: int
+
+    def hasClkPhase(self) -> bool:
+        """True when the family declares both eye-scan 4T clock phase roles of ``CLK_PHASE_ROLES``."""
+        return all(role in self.regs for role in CLK_PHASE_ROLES)
 
 
 GTHE3 = EyeScanFamily(
@@ -172,20 +186,26 @@ GTYE4 = EyeScanFamily(
     defaultDivider        = 2,
 )
 
-# UG576 Table C-2: the UltraScale+ GTH has the GTYE4 DRP addresses (status words at 0x251 to 0x253,
-# ten mask words per array) but the GTH sampler is still 40 bits wide. UG576 Table 4-20 note 1 keeps
-# ES_SDATA_MASK5 to ES_SDATA_MASK9 for GTY transceivers only, so the scan writes the five low words
-# like GTHE3 and leaves words 5 to 9 as plain driver registers. Not verified on hardware.
+# UG576 v1.7.1 Table 4-20, the UltraScale+ entry: the GTHE4 ES_SDATA_MASK, ES_QUAL_MASK and ES_QUALIFIER are
+# ten 16-bit words each, 160 bits over two cycles of an 80-bit Sdata bus, and the statistical eye counts the
+# current cycle on bits [79:0], so the 40-bit width is {80'b1, 40'b0, 40'b1}: the GTYE4 layout. Note 1 of
+# that table ("ES_SDATA_MASK5 through ES_SDATA_MASK9 are for GTY transceivers only") contradicts the entry
+# and the silicon. On a KU15P (MicrowaveMuxBpEthGen2, 12.285 Gb/s, W 40) the qualifier words 5 to 9 are
+# evaluated, so left at the wizard's 0 no sample ever qualifies and a run parks in COUNT, and the data of
+# the 40-bit lane sits at bits 79:40 while bits 39:0 count no errors at any offset. The GTH width pairs and
+# dividers (UG576 Tables 4-20 and 4-46) stay. The two clock phase roles are the passive remedy for a sampler
+# out of step with the data (CLK_PHASE_ROLES): on that KU15P one lane came out of the configuration's reset
+# two UI off and only a forced phase, not a mask, can put it back. The GTYE4 C1100 lanes showed the same
+# two-UI offset, but UG578 lists the bits as reserved, so GTYE4 keeps the reset retries until a card
+# confirms them. Not yet run through the battery on hardware.
 GTHE4 = EyeScanFamily(
     name                  = 'GTHE4',
     hwVerified            = False,
-    regs                  = dict(GTHE3.regs),
-    arrays                = {
-        'sdataMask':      ('ES_SDATA_MASK{}', 5),
-        'qualMask':       ('ES_QUAL_MASK{}',  5),
-        'qualifier':      ('ES_QUALIFIER{}',  5),
-    },
-    busWidth              = 40,
+    regs                  = {**GTHE3.regs,
+                             'usePcsClkPhaseSel': 'USE_PCS_CLK_PHASE_SEL',
+                             'esClkPhaseSel':     'ES_CLK_PHASE_SEL'},
+    arrays                = dict(GTYE4.arrays),
+    busWidth              = 80,
     rxDataWidthCodes      = dict(GTHE3.rxDataWidthCodes),
     widthCombos           = GTHE3.widthCombos,
     # UG576 Table 4-20: valid RXOUT_DIV settings are 1, 2, 4, 8 and 16

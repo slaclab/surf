@@ -12,14 +12,14 @@ do not require an FPGA or an HDL simulator.
   `Gthe4Common` and `Gtye3Common` register maps written from UG576 Table C-2 and
   C-1 and UG578 Table B-2 and B-1 without hardware: the variable lists against
   `gthe4_variables.json` and `gtye3_variables.json`, the eye-scan fields at the
-  GTYE4 positions, the five GTH scan words of GTHE4 against the ten GTY words of
-  GTYE3, the divider and PROGDIV enums of each family against the user guide and
+  GTYE4 positions, the ten scan words per array of both families and the eye-scan
+  clock phase roles of GTHE4 alone, the divider and PROGDIV enums of each family against the user guide and
   the shared enums against `Gtye4Channel`, the declared bit overlap of GTYE3 word
   0xFB, the shared-word read-modify-write hazard and role resolution.
 - `gt_new_eye_model.py`: the GTYE3 model (the GTYE4 model over the `Gtye3Channel`
-  field positions) and the GTHE4 model (the GTHE3 sampler over the `Gthe4Channel`
-  positions with a 32-bit seed and all thirty mask words seeded, so a write to the
-  GTY-only words 5 to 9 is caught), with `makeGtye3Root`, `makeGthe4Root` and
+  field positions) and the GTHE4 model (the GTYE4 sampler over the `Gthe4Channel`
+  positions with a 32-bit seed and the eye-scan clock phase word 0x094 seeded, so
+  the scan's writes to it are checked), with `makeGtye3Root`, `makeGthe4Root` and
   `makeJesdLaneRoot` (a `JesdRx` lane with a GTHE3 or GTHE4 channel behind
   `LaneMemory`, hook on `ResetGTs` and the lane's `DataValid` bit).
 - `test_EyeScanFamilies.py`: the GTHE3, GTHE4, GTYE3 and GTYE4 families side by side: role
@@ -100,7 +100,12 @@ do not require an FPGA or an HDL simulator.
 
 - `test_EyeScanSync.py`: the activation check that the sampler is in step
   with the data on emulated GTHE3, GTHE4, GTYE3 and GTYE4 lanes (`desyncResets`,
-  `resetMode` and `enableDraws` of the model): an out-of-step activation is
+  `resetMode`, `enableDraws` and `clkPhaseInStep` of the model): on GTHE4 the
+  forced eye-scan 4T clock phase realigns an out-of-step lane without a reset
+  (under `Never` too), the other value is tried when the first stays out of
+  step, a lane no value brings in step keeps the two-cause warning and its
+  bits, and the choice reaches the result, the saved meta and the message; on
+  every family an out-of-step activation is
   reset again and its bathtub is open, alternating resets cost one extra reset
   per bad activation, a reset that keeps the out-of-step state (the C1100 lane
   4 sequence) still ends in step, the reset budget absorbs up to three such

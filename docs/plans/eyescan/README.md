@@ -948,3 +948,84 @@ its own `with` block.
   episode while the RS-FEC link re-locks, not extra link drops; the cause is open
   (possibly the link-up timeout of the PGP4 receive protocol against the RS-FEC
   lock time).
+
+## First UltraScale+ GTH (KU15P) lanes
+
+The first GTHE4 run was on a MicrowaveMuxBpEthGen2 carrier (KU15P, ten JESD204b
+RX lanes per bay at 12.285 Gb/s, W 40, RXOUT_DIV 1), through the pysmurf server
+with policy `Never` and the surf `EyeScan` process. What it showed:
+
+- Every scan ended `NOT_ENABLED`: `es_control_status` stayed COUNT with RUN set.
+  All thirty `ES_QUALIFIER`, `ES_QUAL_MASK` and `ES_SDATA_MASK` words read 0 at
+  rest and the scan wrote words 0 to 4 only. Writing `ES_QUAL_MASK5` to `9` and
+  `ES_SDATA_MASK5` to `9` to 0xFFFF by hand let the sampler run (END with 65535
+  samples): the GTHE4 evaluates ten qualifier-mask words, as the UltraScale+
+  entry of UG576 Table 4-20 says and against note 1 of the same table.
+- With the five-word data mask (bits 39:0 compared) every point counted 0
+  errors, the rail included, and the edge check ended the scan `CLOSED`. With
+  the ten-word layout (bits 79:40 compared) one lane measured a real eye (clean
+  centre, bathtub wall from a quarter UI, transitions at the edge, the rail).
+  The `GTHE4` descriptor is now the GTYE4 layout with the GTH width tables.
+- The other lane measured, under the ten-word layout, a full error counter at
+  the eye centre (65535 errors in 1473 samples): the out-of-step sampler of the
+  C1100 GTYE4 lanes, drawn by the configuration's one bay-wide reset. UG576
+  Table 4-20 gives the mechanism and the remedy: the deserializer phase detector
+  picks the phase of the eye-scan 4T clock, and asserting `USE_PCS_CLK_PHASE_SEL`
+  and choosing `ES_CLK_PHASE_SEL` forces it. A KR260 (also GTHE4) report of the
+  same month found the detector's pick at about 50 % errors at every offset and
+  the forced other phase an open eye. The activation now forces the phase on the
+  GTHE4 (the complement of the readback first, one centre run per value) and
+  records the choice in `ActivationResult.clkPhaseSel`; the bits return to the
+  detector with the other registers after the scan. On that carrier the only RX
+  reset is `JesdRx.ResetGTs`, which resets every GT of the bay, RX and TX, so the
+  reset retries of the activation were never an option under a passive scan.
+- Still open: the battery on the KU15P lanes themselves; whether the GTYE4 lanes
+  of the C1100 take the same remedy (UG578 lists the two bits as reserved).
+
+## ZCU102 GTHE4 battery (PMA loopback)
+
+The first GTHE4 battery ran on a Xilinx ZCU102 (XCZU9EG) with four PGPv4 lanes
+on the SFP cages (bank 230, 10.3125 Gb/s on the Si570 156.25 MHz reference,
+W 32, RXOUT_DIV 1), `Pgp4EyeScanLink` hooks on the per-lane PGP RX reset, the
+GTs in near-end PMA loopback (`--loopback 2`, no fibre), from the pysmurf-style
+script of slaclab/Simple-ZCU102-Example#5. What it showed:
+
+- Activation: every lane reached END with 65535 samples on its first run under
+  `Auto` (one reset each, about 1.1 s) and under `Never` (no reset, 45 ms). The
+  ten-word layout is right for this part too.
+- Clock phase: the detector's pick is per lane and per lock. Lane 0 was in step
+  on `ES_CLK_PHASE_SEL` 0 in seven of eight activations (65535 errors in about
+  4100 samples on 1, then 0 errors in 65535 samples on 0) and on 1 once; lane 1
+  on 1 in every activation; lanes 2 and 3 changed between 0 and 1 from one
+  activation to the next. Those draws happened with no GT reset between scans:
+  the runner restores loopback 0 after a scan, so the next scan's loopback 2
+  relocks the CDR, and that relock is a fresh draw. The choice therefore belongs
+  to every activation, and the drop recovery and the check after the last point
+  choose again before calling a lane out of step.
+- Bathtub (step 8, floor 1e-9): 0.75 UI open on every lane, 0 errors from -24 to
+  +24 counts, saturated at +-32.
+- Eye (lanes 0 and 1, 33 x 63 grid, 2079 points in 19 s): 0.8125 UI by 180 codes
+  and 0.875 UI by 192 codes open at 1e-6, centred.
+- Margin (lane 0, 17 x 31 grid plus the crosses, 275 s): 0.812 UI at 1e-9
+  measured, 167 codes at 1e-12 extrapolated, open area 118, centre offset 0 UI
+  and +4 codes, asymmetry +0.03 and -0.02.
+- Registers: `ClkPhase=auto` and every raw word back after each scan, the two
+  enables left set; DRP word 0x94 is now among the raw words the runner records.
+- Stop: a parallel Eye of the four lanes stopped through `isAborted` 0.1 s after
+  the request, every lane `ABORTED` with its partial result saved, loopback and
+  the clock phase bits restored, exit code 2.
+- Equalizer `lpm` (the pysmurf setting) scans the four lanes in half the time of
+  `dfe`, one UT sign.
+- Enables: unlike the KCU1500 GTHE3 and C1100 GTYE4 lanes, this GTHE4 does not
+  need a PMA reset to come alive. A `softCold` (enables cleared across the PGP RX
+  reset, probe at OFF with 0 samples) followed by a `Never` scan, which only
+  writes the two enables, reached END with 65535 samples and measured. Writing
+  the enables to 0 without a reset changes nothing either, so the bits appear
+  to take effect at once rather than at a reset on this part. UG576 Table 4-20
+  says a PMA reset is required; the pysmurf arm step before the configuration's
+  reset stays correct and may be unnecessary on the KU15P.
+
+A PMA loopback is the GT's own transmitter, not a link, so the openings say
+nothing about a fibre; the mechanics (masks, activation, phase, restore, the
+three scans) are what the battery proves here. `GTHE4.hwVerified` is left for a
+decision on that basis.

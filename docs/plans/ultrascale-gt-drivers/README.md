@@ -51,11 +51,25 @@ the drivers were produced and what remains unverified.
 
 ## Decisions
 
-- GTHE4 eye-scan mask arrays are five words (40-bit bus). UG576 Table C-2 lists
-  ten words at the GTYE4 addresses, but Table 4-20 note 1 keeps words 5 to 9 for
-  GTY transceivers and the GTH datapath is at most 40 bits (Table 4-46). Words 5
-  to 9 stay in the driver as plain registers and the tests check a scan never
-  writes them.
+- GTHE4 eye-scan mask arrays were five words (40-bit bus) at first: UG576 Table
+  C-2 lists ten words at the GTYE4 addresses, but Table 4-20 note 1 keeps words 5
+  to 9 for GTY transceivers and the GTH datapath is at most 40 bits (Table 4-46).
+  Revised after the first KU15P (MicrowaveMuxBpEthGen2, 12.285 Gb/s JESD204b
+  lanes, W 40): the silicon follows the UltraScale+ entry of Table 4-20, not the
+  note. With words 5 to 9 at the wizard's 0 no sample ever qualified and every
+  run parked in COUNT; with them at 0xFFFF the sampler ran, and the data sat at
+  bits 79:40 (bits 39:0 counted no errors at any offset). The descriptor is now
+  the GTYE4 arrays and an 80-bit bus with the GTH width and divider tables, and
+  the tests pin the ten words.
+- The same card showed the two-UI out-of-step sampler of the C1100 GTYE4 lanes on
+  one of two lanes after the configuration's reset, and UG576 Table 4-20 names
+  the mechanism: the deserializer phase detector picks the eye-scan 4T clock
+  phase, and `USE_PCS_CLK_PHASE_SEL` with `ES_CLK_PHASE_SEL` (DRP word 0x094)
+  forces it. The `GTHE4` descriptor carries the two roles and the activation
+  forces the phase on every scan, which realigns such a lane without a reset
+  (the JESD carrier has one reset per bay, RX and TX, so the reset retries were
+  never an option there). UG578 lists the bits as reserved, so GTYE4 and GTYE3
+  keep the reset retries until a card confirms them.
 - GTHE4 width pairs and dividers reuse the GTHE3 tables; `RXOUT_DIV` and
   `TXOUT_DIV` enums stop at 16 (UG576 Table 4-20).
 - GTYE3 reuses the GTYE4 arrays, width pairs and dividers (UG578 Table 4-20 and
@@ -98,9 +112,10 @@ the drivers were produced and what remains unverified.
   (activation, bathtub, eye, margin) before `hwVerified` is set; the GTYE3 phase
   rule A/B (`sign` against `rate` above 10 Gb/s) is the first thing to settle on
   an UltraScale GTY card.
-- The GTHE4 five-word mask decision rests on a footnote of UG576; if a GTHE4 lane
-  activates but counts no errors anywhere, the ten-word layout is the first
-  alternative to try.
+- The GTHE4 five-word mask decision rested on a footnote of UG576 and did not
+  survive the first card: a GTHE4 lane with five words parked in COUNT, and with
+  words 5 to 9 forced by hand counted no errors anywhere. The ten-word layout is
+  in (see Decisions); the battery that sets `hwVerified` is still to run.
 - `Gthe3Common` and `Gtye4Common` do not construct (`__FBDIV_ENUM` is referenced
   before it is defined at module level, a name-mangling error from an earlier
   change). The new Common drivers do not share that code. Fixing the two
