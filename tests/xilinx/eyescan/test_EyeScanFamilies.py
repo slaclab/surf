@@ -784,17 +784,29 @@ def test_gtye4_hardware_verified_flag_matches_the_hardware_record():
         assert gt.EyeScan.HwVerified.get() is GTYE4.hwVerified
 
 
-def test_the_user_guide_families_are_not_hardware_verified():
-    # GTYE3 and GTHE4 were written from UG578 and UG576 without a card; the flag stays False
-    # until a battery is on record
+def test_gthe4_hardware_verified_flag_matches_the_hardware_record():
+    # Two cards. ZCU102, four PGPv4 lanes at 10.3125 Gb/s in PMA loopback: activation, bathtub,
+    # Eye and Margin passed with the forced clock phase chosen per lane and per lock. KU15P
+    # (MicrowaveMuxBpEthGen2), JESD204b lanes at 12.285 Gb/s on their links, policy Never: Eye on
+    # three lanes and Margin on the eight enabled lanes of a bay ended OK with no link drop and
+    # every register restored. The three-run opening repeatability of the KCU1500 contract is not
+    # on record for this family; see docs/plans/eyescan/README.md.
+    assert GTHE4.hwVerified is True
+    root, gt, model = build(FAMS['GTHE4'], True)
+    with root:
+        assert gt.EyeScan.HwVerified.get() is GTHE4.hwVerified
+        assert gt.EyeScan.Family.get() == 'GTHE4'
+    assert model.transactions == 0
+
+
+def test_the_user_guide_family_is_not_hardware_verified():
+    # GTYE3 was written from UG578 without a card; the flag stays False until a battery is on record
     assert GTYE3.hwVerified is False
-    assert GTHE4.hwVerified is False
-    for name in ('GTYE3', 'GTHE4'):
-        root, gt, model = build(FAMS[name], True)
-        with root:
-            assert gt.EyeScan.HwVerified.get() is False
-            assert gt.EyeScan.Family.get() == name
-        assert model.transactions == 0
+    root, gt, model = build(FAMS['GTYE3'], True)
+    with root:
+        assert gt.EyeScan.HwVerified.get() is False
+        assert gt.EyeScan.Family.get() == 'GTYE3'
+    assert model.transactions == 0
 
 
 def test_the_user_guide_descriptors_share_the_verified_tables():

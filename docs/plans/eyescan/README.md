@@ -838,7 +838,8 @@ its own `with` block.
   resets is reported and does not decide it.
   `test_gtye4_hardware_verified_flag_matches_the_hardware_record` pins the value
   and checks that the `HwVerified` variable of a `Gtye4Channel` child reads it.
-  The flag per family: GTHE3 `True`, GTYE4 `True`; GTPE2 and GTXE2 have no child.
+  The flag per family: GTHE3 `True`, GTYE4 `True`, GTHE4 `True` (section "KU15P
+  lanes on their links"), GTYE3 `False`; GTPE2 and GTXE2 have no child.
 - GTYE4 phase rule: the default is `sign` and the A/B was undecided at all four
   rates (above), with the one observed difference, `rate` reading 4 to 7 counts
   narrower at 6.25 Gb/s, favouring `sign`. The value is kept after the undecided
@@ -979,8 +980,10 @@ with policy `Never` and the surf `EyeScan` process. What it showed:
   detector with the other registers after the scan. On that carrier the only RX
   reset is `JesdRx.ResetGTs`, which resets every GT of the bay, RX and TX, so the
   reset retries of the activation were never an option under a passive scan.
-- Still open: the battery on the KU15P lanes themselves; whether the GTYE4 lanes
-  of the C1100 take the same remedy (UG578 lists the two bits as reserved).
+- Still open: the one-reset repeatability checks on the KU15P lanes (the scans
+  themselves have run since, section "KU15P lanes on their links"); whether the
+  GTYE4 lanes of the C1100 take the same remedy (UG578 lists the two bits as
+  reserved).
 
 ## ZCU102 GTHE4 battery (PMA loopback)
 
@@ -1027,5 +1030,53 @@ script of slaclab/Simple-ZCU102-Example#5. What it showed:
 
 A PMA loopback is the GT's own transmitter, not a link, so the openings say
 nothing about a fibre; the mechanics (masks, activation, phase, restore, the
-three scans) are what the battery proves here. `GTHE4.hwVerified` is left for a
-decision on that basis.
+three scans) are what the battery proves here. The links are the next section,
+and the `GTHE4.hwVerified` decision is taken there.
+
+## KU15P lanes on their links
+
+The KU15P lanes were scanned again on the carrier of the first run (AMCC-KU15P
+with two C03 AMCs, JESD204b RX lanes at 12.285 Gb/s, `Enable` 0x3F3 on both
+bays) once a firmware release carried the ten-word layout and the forced clock
+phase: cryo-det `MicrowaveMuxBpEthGen2_v2.10.0`, image 0x02100000, surf at
+`1d638a68`. Every scan went through the `RxEyeScan` node of the pysmurf server
+with policy `Never`, so no scan reset a GT. The report is a comment of
+slaclab/pysmurf#1086 (2026-12-11). What it showed:
+
+- Activation: Eye on bay 0 lanes 0 and 4 and on bay 1 lane 0 reached END with
+  65535 samples on the first run, with no reset and no sync warning.
+- Clock phase: forced on every lane. Bay 0 lane 0, the lane that was out of
+  step in the first run, counted 65535 errors in 1465 samples on
+  `ES_CLK_PHASE_SEL` 1 and 0 errors in 65535 samples on 0. Over the eight lanes
+  of the Margin run, five settled on 0 at the second trial and three on 1 at
+  the first.
+- Eye (floor 1e-6, 12 to 13 s each): 0.344 UI by 56 codes (bay 0
+  lane 0), 0.406 UI by 132 codes (bay 0 lane 4) and 0.281 UI by 148 codes (bay 1
+  lane 0), with errors at both ends of the UI and at both voltage rails and
+  none at the centre.
+- Margin (the eight enabled lanes of bay 0, 735 s, about 92 s per lane, 2079
+  eye points and 65 horizontal and 255 vertical cross points each): every
+  lane `OK` with `linkDrops` 0. The horizontal opening extrapolated to 1e-12 is
+  0.081 to 0.244 UI and the open area 16.25 to 38.88. Lanes 0 and 1 are the
+  weakest, with an extrapolated vertical opening at 1e-12 of about 0 codes;
+  their measured eyes at the 1e-6 floor are open.
+- Registers and link: the raw words, `Ctrl` and `Enable` read the same before
+  and after each Eye; over the Margin run `DataValid` stayed 0x3F3 and every
+  `StatusValidCnt` stayed 0.
+- Stop: a Margin of lane 4 stopped 10 s in ended with exit code 2 within 0.1 s,
+  the lane `ABORTED`, `USE_PCS_CLK_PHASE_SEL` and `ES_CLK_PHASE_SEL` back at 0
+  and 0 and the `ES_*` words restored.
+
+`GTHE4.hwVerified` is `True` on the strength of the two cards together: the
+ZCU102 battery for the mechanics with a per-lane reset in hand, the KU15P for
+live links under a passive scan.
+`test_gthe4_hardware_verified_flag_matches_the_hardware_record` pins the value.
+What the flag does not rest on:
+
+- The three-run opening repeatability and the prescale pair of the one-reset
+  contract are not on record for GTHE4, on either card.
+- The KU15P scans are one carrier and one image, and the ZCU102 openings are a
+  loopback.
+- The run meta of the KU15P scans carry `surfVersion` `unknown`: the firmware
+  zip the server loads surf from has no `.git` and no package metadata. The
+  surf commit above is the one the cryo-det release pins.

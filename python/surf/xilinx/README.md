@@ -39,7 +39,7 @@ From PyDM, set `LineRateGbps`, `Mode` and `OutputDir` on the `EyeScan` node and 
 
 ### The EyeScan child
 
-- Added to every `Gthe3Channel`, `Gthe4Channel`, `Gtye3Channel` and `Gtye4Channel`; `eyeScan=False` on any of them leaves it out. The GTHE4 and GTYE3 drivers and descriptors were written from UG576 Table C-2 and UG578 Table B-2; a KU15P (MicrowaveMuxBpEthGen2) settled the GTHE4 mask layout and the clock phase remedy, but neither family has run the battery yet (`HwVerified` reads False); see [GT drivers from the user guides](#gt-drivers-from-the-user-guides).
+- Added to every `Gthe3Channel`, `Gthe4Channel`, `Gtye3Channel` and `Gtye4Channel`; `eyeScan=False` on any of them leaves it out. The GTHE4 and GTYE3 drivers and descriptors were written from UG576 Table C-2 and UG578 Table B-2; a KU15P (MicrowaveMuxBpEthGen2) settled the GTHE4 mask layout and the clock phase remedy, and with a ZCU102 loopback battery and the KU15P lanes scanned on their links `HwVerified` reads True for GTHE4; the GTYE3 has not run on a card (`HwVerified` reads False); see [GT drivers from the user guides](#gt-drivers-from-the-user-guides).
 - Constructing it, starting the root and `ReadAll` do not access the hardware, nothing polls, and none of its variables is in the saved configuration or state YAML (the device is in the `NoConfig` and `NoState` groups and every variable is a `NoConfig` local).
 - `Gtxe2Channel` and `Gtpe2Channel` have no child. `getFamily('GTXE2')` and `getFamily('GTPE2')` raise `EyeScanError` ("eye scan is not supported for this family yet").
 - One scan runs at a time per channel. A synchronous call or a Start that finds another scan running is refused and changes nothing of the running scan.
@@ -186,7 +186,7 @@ The `closed` label is in the `MarginSummary`, the npz `meta` summary, the summar
 |--------|--------|------------|-------|
 | GTHE3 | `Gthe3Channel` | True | KCU1500 lanes 4 to 7 at 6.25 Gb/s. The first one-reset battery failed two repeatability checks on lane 6 and was indeterminate on lane 4; one repeat battery, fixed before the card was touched, passed every check, and the flag rests on it with the failure kept on record |
 | GTYE4 | `Gtye4Channel` | True | Varium C1100 lanes 4 to 7, 6.25 Gb/s battery that passed on its first run: one card, one image, the QSFP CDR most likely disabled, phase rule `sign` kept after an undecided comparison with `rate` at 6.25, 10.3125, 15.46875 and 25 Gb/s |
-| GTHE4 | `Gthe4Channel` | False | written from UG576 v1.7.1 Tables 4-20 and C-2; a KU15P (MicrowaveMuxBpEthGen2, 12.285 Gb/s JESD204b lanes) showed the ten-word mask layout with the data at bits 79:40, and a ZCU102 (four PGPv4 lanes at 10.3125 Gb/s in PMA loopback) passed activation, bathtub, eye and margin with the forced clock phase choosing per lane and per lock; the flag waits for a decision on the loopback battery (see the design record) |
+| GTHE4 | `Gthe4Channel` | True | written from UG576 v1.7.1 Tables 4-20 and C-2; a KU15P (MicrowaveMuxBpEthGen2, 12.285 Gb/s JESD204b lanes) showed the ten-word mask layout with the data at bits 79:40; a ZCU102 (four PGPv4 lanes at 10.3125 Gb/s in PMA loopback) passed activation, bathtub, eye and margin with the forced clock phase choosing per lane and per lock; the KU15P lanes then measured on their links under policy `Never` (Eye on three lanes, Margin on the eight enabled lanes of a bay, no link drop, every register restored). The three-run opening repeatability of the KCU1500 contract is not on record for this family (see the design record) |
 | GTYE3 | `Gtye3Channel` | False | written from UG578 v1.4 Table B-2; no UltraScale GTY card was available, so the descriptor rests on the user guide and the emulated tests only |
 | GTXE2 | `Gtxe2Channel` | not supported | no `EyeScan` child |
 | GTPE2 | `Gtpe2Channel` | not supported | no `EyeScan` child |
@@ -228,13 +228,14 @@ Stated as measured on the lanes above:
 - The GTYE4 descriptor `defaultDivider` is 2, which is right only at 6.25 Gb/s: RXOUT_DIV decodes 1 at 10.3125, 15.46875 and 25 Gb/s. It only affects the lane that `EtaSeconds` prices before the first scan.
 - On the 25 Gb/s RS-FEC image `PhyRxInitCnt` rose by 22, 22, 7 and 26 more than the engine's resets, re-arms and enable changes account for on lanes 4 to 7 (the accounting held exactly at 6.25 and 10.3125 Gb/s). The cause is open.
 - The QSFP[0] no-fiber result was taken with the default floors and grid on the code from before every scan ran the check at both ends of the UI (the scans then checked both ends only when their axis reached them). That a lane without data now ends `CLOSED` on any step or range is shown by the emulated tests, not on a card.
-- Hardware evidence is one card per family, 6.25 Gb/s for the battery, the eye and the margin; the QSFP CDR state of the C1100 was never read back.
+- Hardware evidence for GTHE3 and GTYE4 is one card per family, 6.25 Gb/s for the battery, the eye and the margin; the QSFP CDR state of the C1100 was never read back.
+- Hardware evidence for GTHE4 is a loopback battery on one ZCU102 and passive scans of the live links of one KU15P carrier on one image; neither card ran the repeatability checks of the one-reset contract.
 
 The design record lists the open risks in full: [docs/plans/eyescan/README.md](../../../docs/plans/eyescan/README.md).
 
 ### GT drivers from the user guides
 
-`Gthe4Channel`, `Gthe4Common` (UltraScale+ GTH, UG576 v1.7.1 Tables C-2 and C-1) and `Gtye3Channel`, `Gtye3Common` (UltraScale GTY, UG578 v1.4 Tables B-2 and B-1) were generated row by row from the DRP address maps of the user guides, in the `Gtye4Channel` style: one `RemoteVariable` per table row named after the attribute, 16-bit DRP words behind a 32-bit window (`offset = address << 2`), `RO` for the read-only rows, the two-word `RX_PRBS_ERR_CNT` as one list variable, and the symbolic encodings of the tables as enums. Every field was compared with its table row before the golden lists under `tests/xilinx/eyescan` were captured. Neither family has been run on hardware.
+`Gthe4Channel`, `Gthe4Common` (UltraScale+ GTH, UG576 v1.7.1 Tables C-2 and C-1) and `Gtye3Channel`, `Gtye3Common` (UltraScale GTY, UG578 v1.4 Tables B-2 and B-1) were generated row by row from the DRP address maps of the user guides, in the `Gtye4Channel` style: one `RemoteVariable` per table row named after the attribute, 16-bit DRP words behind a 32-bit window (`offset = address << 2`), `RO` for the read-only rows, the two-word `RX_PRBS_ERR_CNT` as one list variable, and the symbolic encodings of the tables as enums. Every field was compared with its table row before the golden lists under `tests/xilinx/eyescan` were captured. The GTYE3 has not been run on hardware; the GTHE4 eye scan has (see [Hardware verification](#hardware-verification)).
 
 Decisions taken where the user guides leave room:
 
@@ -245,7 +246,7 @@ Decisions taken where the user guides leave room:
 - `Gtye3Channel` declares `TX_FIFO_BYP_EN` and `TX_PI_DIV2_MODE_B` with `overlapEn`, because UG578 v1.4 Table B-2 lists both on bit 0 of DRP word 0xFB (a revision 1.4 change of that word).
 - The GTHE4 `RX_PROGDIV_CFG` and `TX_PROGDIV_CFG` enums decode the binary pairs of Table C-2 to the same words as `Gtye4Channel`; the GTYE3 ones follow the UltraScale encodings of Table B-2, which differ for the 5, 16.5, 33 and 66 dividers.
 
-When one of these families reaches hardware, run the eye-scan battery of the [design record](../../../docs/plans/eyescan/README.md) before setting `hwVerified`.
+When the GTYE3 reaches hardware, run the eye-scan battery of the [design record](../../../docs/plans/eyescan/README.md) before setting `hwVerified`.
 
 ### Command-line runner
 
