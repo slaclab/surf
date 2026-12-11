@@ -7,7 +7,8 @@ the UltraScale+ GTH (`Gthe4Channel`, `Gthe4Common`) and the UltraScale GTY
 (`Gtye3Channel`, `Gtye3Common`), with the same `EyeScan` child as
 `Gthe3Channel` and `Gtye4Channel`. The 7-series GTX and GTP drivers are out of
 scope. No GTHE4 or GTYE3 hardware was available, so the register maps come from
-the vendor user guides and the eye-scan descriptors are `hwVerified=False`.
+the vendor user guides and the eye-scan descriptors started as
+`hwVerified=False`.
 Usage is in [python/surf/xilinx/README.md](../../../python/surf/xilinx/README.md),
 section "GT drivers from the user guides"; this note keeps the record of how
 the drivers were produced and what remains unverified.
@@ -84,6 +85,9 @@ the drivers were produced and what remains unverified.
   IP cores use a 32-bit internal width), 64 and 2 for GTYE3 like GTYE4. These
   only price the scan time estimate before the first scan.
 - `hwVerified=False` for both, pinned by tests, until a battery is on record.
+  GTHE4 has since been set `True` (see
+  [docs/plans/eyescan/README.md](../eyescan/README.md), section "KU15P lanes on
+  their links"); GTYE3 stays `False`.
 
 ## Files
 
@@ -107,7 +111,7 @@ the drivers were produced and what remains unverified.
 
 ## Open risks and next steps
 
-- No hardware evidence for either family. The first card should run the
+- No hardware evidence for the GTYE3. Its first card should run the
   eye-scan battery of [docs/plans/eyescan/README.md](../eyescan/README.md)
   (activation, bathtub, eye, margin) before `hwVerified` is set; the GTYE3 phase
   rule A/B (`sign` against `rate` above 10 Gb/s) is the first thing to settle on
@@ -115,7 +119,9 @@ the drivers were produced and what remains unverified.
 - The GTHE4 five-word mask decision rested on a footnote of UG576 and did not
   survive the first card: a GTHE4 lane with five words parked in COUNT, and with
   words 5 to 9 forced by hand counted no errors anywhere. The ten-word layout is
-  in (see Decisions); the battery that sets `hwVerified` is still to run.
+  in (see Decisions). A ZCU102 loopback battery and the KU15P lanes on their
+  links have run since and `GTHE4.hwVerified` is `True`; the one-reset
+  repeatability checks are not on record for this family.
 - `Gthe3Common` and `Gtye4Common` do not construct (`__FBDIV_ENUM` is referenced
   before it is defined at module level, a name-mangling error from an earlier
   change). The new Common drivers do not share that code. Fixing the two

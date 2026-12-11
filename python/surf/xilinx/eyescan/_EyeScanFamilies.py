@@ -197,10 +197,12 @@ GTYE4 = EyeScanFamily(
 # out of step with the data (CLK_PHASE_ROLES): on that KU15P one lane came out of the configuration's reset
 # two UI off and only a forced phase, not a mask, can put it back. The GTYE4 C1100 lanes showed the same
 # two-UI offset, but UG578 lists the bits as reserved, so GTYE4 keeps the reset retries until a card
-# confirms them. Not yet run through the battery on hardware.
+# confirms them.
 GTHE4 = EyeScanFamily(
     name                  = 'GTHE4',
-    hwVerified            = False,
+    # ZCU102 PGPv4 lanes at 10.3125 Gb/s in PMA loopback (activation, bathtub, eye, margin) and the KU15P
+    # JESD204b lanes at 12.285 Gb/s on their links, passive: Eye on three lanes, Margin on eight, no link drop
+    hwVerified            = True,
     regs                  = {**GTHE3.regs,
                              'usePcsClkPhaseSel': 'USE_PCS_CLK_PHASE_SEL',
                              'esClkPhaseSel':     'ES_CLK_PHASE_SEL'},

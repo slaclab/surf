@@ -29,8 +29,8 @@ do not require an FPGA or an HDL simulator.
   abort, back-to-back scans, a refused second run, start-up, `ReadAll`, polling
   and saved YAML with and without the child, both variable lists against their
   golden files, the per-family DRP address and bit-overlap table, the
-  descriptor invariants, the `hwVerified` pin of GTYE4, the `hwVerified=False`
-  pin of the unverified GTHE4 and GTYE3 descriptors, and the `HwVerified`
+  descriptor invariants, the `hwVerified` pins of GTYE4 and GTHE4, the
+  `hwVerified=False` pin of the unverified GTYE3 descriptor, and the `HwVerified`
   variable of each child.
 - `gtye4_eye_model.py` and `gtye4_variables.json`: the GTYE4 DRP model (the GTHE3
   sampler over the `Gtye4Channel` field positions, ten mask words per array) and
@@ -189,8 +189,8 @@ do not require an FPGA or an HDL simulator.
 - `test_JesdRxEyeScanLink.py`: the JESD204b RX adapter `JesdRxEyeScanLink`
   over `makeJesdLaneRoot` (a `JesdRx` and one GT channel behind `LaneMemory`),
   on the emulated GTHE3 lane of the AMC carrier and the emulated GTHE4 lane of
-  the UltraScale+ carriers (model only, `hwVerified=False`, no GTHE4 JESD lane
-  scanned on hardware yet): the lane bits read out of the status registers
+  the UltraScale+ carriers (model only; the KU15P JESD lanes of the hardware
+  record are not part of these tests): the lane bits read out of the status registers
   that span every lane, the per-lane error counters, the raw `Enable` and
   `Ctrl` words, a lane outside the core refused by the constructor, the ready
   factory and `connectRxReset`, the refused loopback, the hook on the shared
