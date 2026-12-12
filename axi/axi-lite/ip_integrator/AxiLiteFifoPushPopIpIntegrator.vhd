@@ -2,6 +2,12 @@
 -- Company    : SLAC National Accelerator Laboratory
 -------------------------------------------------------------------------------
 -- Description: IP Integrator Wrapper for surf.AxiLiteFifoPushPop
+--
+-- PUSH_FIFO_COUNT_G and RANGE_LSB_G are forwarded to the wrapped core so the
+-- push index bits and the address-space selector can be placed independently.
+-- Every push FIFO lane is exposed, with pushFifoDout flattened to 36 bits per
+-- lane, and the AXI-Lite address is RANGE_LSB_G+2 bits wide so the pop, loop
+-- and push spaces are all reachable.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -20,6 +26,9 @@ use surf.StdRtlPkg.all;
 use surf.AxiLitePkg.all;
 
 entity AxiLiteFifoPushPopIpIntegrator is
+   generic (
+      PUSH_FIFO_COUNT_G : positive              := 4;
+      RANGE_LSB_G       : integer range 0 to 31 := 8);
    port (
       axiClk         : in  sl;
       axiClkRst      : in  sl;
@@ -33,10 +42,10 @@ entity AxiLiteFifoPushPopIpIntegrator is
       loopFifoAFull  : out sl;
       pushFifoClk    : in  sl;
       pushFifoRst    : in  sl;
-      pushFifoValid  : out sl;
-      pushFifoDout   : out slv(35 downto 0);
-      pushFifoRead   : in  sl;
-      S_AXI_AWADDR   : in  slv(9 downto 0);
+      pushFifoValid  : out slv(PUSH_FIFO_COUNT_G-1 downto 0);
+      pushFifoDout   : out slv(36*PUSH_FIFO_COUNT_G-1 downto 0);
+      pushFifoRead   : in  slv(PUSH_FIFO_COUNT_G-1 downto 0);
+      S_AXI_AWADDR   : in  slv(RANGE_LSB_G+1 downto 0);
       S_AXI_AWPROT   : in  slv(2 downto 0);
       S_AXI_AWVALID  : in  sl;
       S_AXI_AWREADY  : out sl;
@@ -47,7 +56,7 @@ entity AxiLiteFifoPushPopIpIntegrator is
       S_AXI_BRESP    : out slv(1 downto 0);
       S_AXI_BVALID   : out sl;
       S_AXI_BREADY   : in  sl;
-      S_AXI_ARADDR   : in  slv(9 downto 0);
+      S_AXI_ARADDR   : in  slv(RANGE_LSB_G+1 downto 0);
       S_AXI_ARPROT   : in  slv(2 downto 0);
       S_AXI_ARVALID  : in  sl;
       S_AXI_ARREADY  : out sl;
@@ -69,9 +78,10 @@ architecture rtl of AxiLiteFifoPushPopIpIntegrator is
    signal loopFifoValidVec  : slv(0 downto 0);
    signal loopFifoAEmptyVec : slv(0 downto 0);
    signal loopFifoAFullVec  : slv(0 downto 0);
-   signal pushFifoAFullVec  : slv(3 downto 0);
-   signal pushFifoValidVec  : slv(3 downto 0);
-   signal pushFifoDoutVec   : Slv36Array(3 downto 0);
+   signal pushFifoClkVec    : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoRstVec    : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoAFullVec  : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoDoutVec   : Slv36Array(PUSH_FIFO_COUNT_G-1 downto 0);
    signal popFifoFullVec    : slv(0 downto 0);
    signal popFifoAFullVec   : slv(0 downto 0);
    signal popFifoPFullVec   : slv(0 downto 0);
@@ -88,7 +98,7 @@ begin
          EN_ERROR_RESP => true,
          HAS_PROT      => 1,
          HAS_WSTRB     => 1,
-         ADDR_WIDTH    => 10)
+         ADDR_WIDTH    => RANGE_LSB_G+2)
       port map (
          S_AXI_ACLK      => axiClk,
          S_AXI_ARESETN   => axilResetN,
@@ -119,6 +129,12 @@ begin
          axilWriteSlave  => axilWriteSlave);
 
    ---------------------------------------------------------------------------
+   -- Push lane clock/reset fan-out
+   ---------------------------------------------------------------------------
+   pushFifoClkVec <= (others => pushFifoClk);
+   pushFifoRstVec <= (others => pushFifoRst);
+
+   ---------------------------------------------------------------------------
    -- DUT
    ---------------------------------------------------------------------------
    U_DUT : entity surf.AxiLiteFifoPushPop
@@ -127,9 +143,9 @@ begin
          POP_SYNC_FIFO_G   => true,
          LOOP_FIFO_EN_G    => true,
          LOOP_FIFO_COUNT_G => 1,
-         PUSH_FIFO_COUNT_G => 4,
+         PUSH_FIFO_COUNT_G => PUSH_FIFO_COUNT_G,
          PUSH_SYNC_FIFO_G  => true,
-         RANGE_LSB_G       => 8)
+         RANGE_LSB_G       => RANGE_LSB_G)
       port map (
          axiClk         => axiClk,
          axiClkRst      => axiClkRst,
@@ -150,20 +166,22 @@ begin
          popFifoFull    => popFifoFullVec,
          popFifoAFull   => popFifoAFullVec,
          popFifoPFull   => popFifoPFullVec,
-         pushFifoClk    => (0 => pushFifoClk, 1 => pushFifoClk, 2 => pushFifoClk, 3 => pushFifoClk),
-         pushFifoRst    => (0 => pushFifoRst, 1 => pushFifoRst, 2 => pushFifoRst, 3 => pushFifoRst),
-         pushFifoValid  => pushFifoValidVec,
+         pushFifoClk    => pushFifoClkVec,
+         pushFifoRst    => pushFifoRstVec,
+         pushFifoValid  => pushFifoValid,
          pushFifoDout   => pushFifoDoutVec,
-         pushFifoRead   => (0 => pushFifoRead, 1 => '0', 2 => '0', 3 => '0'));
+         pushFifoRead   => pushFifoRead);
 
    ---------------------------------------------------------------------------
-   -- Flatten the single exposed FIFO lanes
+   -- Flatten the single pop/loop lanes and all push lanes
    ---------------------------------------------------------------------------
    popFifoValid   <= popFifoValidVec(0);
    loopFifoValid  <= loopFifoValidVec(0);
    loopFifoAEmpty <= loopFifoAEmptyVec(0);
    loopFifoAFull  <= loopFifoAFullVec(0);
-   pushFifoValid  <= pushFifoValidVec(0);
-   pushFifoDout   <= pushFifoDoutVec(0);
+
+   GEN_PUSH_DOUT : for i in 0 to PUSH_FIFO_COUNT_G-1 generate
+      pushFifoDout((i*36)+35 downto i*36) <= pushFifoDoutVec(i);
+   end generate;
 
 end architecture rtl;
