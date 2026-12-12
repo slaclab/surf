@@ -9,10 +9,12 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: One pop and one loop FIFO with four push FIFOs at RANGE_LSB_G=8
-#   or eight at 9 (minimum valid) and 10. A separate negative test places
-#   the selector at bit 8 with eight FIFOs and checks the RTL assertion
-#   because the push index already occupies bits 8..6.
+# - Sweep: One pop and one loop FIFO with one push FIFO (the DUT default),
+#   three (a non-power-of-two count whose internal lane vectors are padded
+#   to four) or four at RANGE_LSB_G=8, or eight at 9 (minimum valid) and 10.
+#   A separate negative test places the selector at bit 8 with eight FIFOs
+#   and checks the RTL assertion because the push index already occupies
+#   bits 8..6.
 # - Stimulus: Seed one pop word and read it; write and read the loop space;
 #   write one distinct payload with a distinct address nibble into every push
 #   FIFO; fill the highest-index push FIFO until its status reports full.
@@ -172,11 +174,16 @@ async def combined_pop_loop_and_push_spaces_test(dut):
     await tb.axil_write(tb.push_address(0, 0x3), 0xCAFEBABE)
     pushed = await tb.pop_push_fifo(0)
 
+    # Reading the push region returns the addressed lane's status: bit 0 is
+    # full and bit 1 is almost-full. Lane 0 has just been drained.
+    push_status = await tb.axil_read(tb.push_address(0))
+
     # As with the standalone pop/loop bench, bit 0 is overlaid with the DUT's
     # valid-bit convention on the readable FIFO-backed spaces.
     assert pop_value == (0x12345678 & ~0x1)
     assert loop_value == (0x89ABCDEF & ~0x1)
     assert pushed == ((0x3 << 32) | 0xCAFEBABE)
+    assert (push_status & 0x3) == 0
 
 
 @cocotb.test()
@@ -262,6 +269,8 @@ async def push_fifo_full_status_decode_test(dut):
 
 
 PARAMETER_SWEEP = [
+    parameter_case("push1_range_lsb_8", PUSH_FIFO_COUNT_G="1", RANGE_LSB_G="8"),
+    parameter_case("push3_range_lsb_8", PUSH_FIFO_COUNT_G="3", RANGE_LSB_G="8"),
     parameter_case("push4_range_lsb_8", PUSH_FIFO_COUNT_G="4", RANGE_LSB_G="8"),
     parameter_case("push8_range_lsb_9", PUSH_FIFO_COUNT_G="8", RANGE_LSB_G="9"),
     parameter_case("push8_range_lsb_10", PUSH_FIFO_COUNT_G="8", RANGE_LSB_G="10"),

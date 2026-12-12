@@ -28,6 +28,7 @@ entity IpV4Engine is
       PROTOCOL_SIZE_G : positive              := 1;  -- Default to 1x protocol
       PROTOCOL_G      : Slv8Array             := (0 => UDP_C);  -- Default to UDP protocol
       CLIENT_SIZE_G   : positive              := 1;  -- Sets the number of attached client engines
+      ARP_PROBE_EN_G  : boolean               := false;  -- ARP conflict detection and probing (RFC 5227)
       CLK_FREQ_G      : real                  := 156.25E+06;  -- In units of Hz
       TTL_G           : slv(7 downto 0)       := x"20";
       DSCP_G          : natural range 0 to 63 := 0;
@@ -56,6 +57,17 @@ entity IpV4Engine is
       arpReqSlaves      : out AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0);
       arpAckMasters     : out AxiStreamMasterArray(CLIENT_SIZE_G-1 downto 0);  -- Respond with MAC address
       arpAckSlaves      : in  AxiStreamSlaveArray(CLIENT_SIZE_G-1 downto 0);
+      -- ARP address conflict detection and probing (RFC 5227, see ArpEngine)
+      arpProbeReq       : in  sl               := '0';
+      arpAnnounceReq    : in  sl               := '0';
+      arpConflictClr    : in  sl               := '0';
+      arpProbeNum       : in  slv(3 downto 0)  := x"3";
+      arpProbeMs        : in  slv(15 downto 0) := toSlv(1000, 16);
+      arpProbeBusy      : out sl;
+      arpConflict       : out sl;
+      arpProbed         : out sl;
+      arpConflictMac    : out slv(47 downto 0);
+      arpConflictCnt    : out slv(31 downto 0);
       -- Clock and Reset
       clk               : in  sl;
       rst               : in  sl);
@@ -145,6 +157,7 @@ begin
          RST_POLARITY_G => RST_POLARITY_G,
          RST_ASYNC_G    => RST_ASYNC_G,
          CLIENT_SIZE_G  => CLIENT_SIZE_G,
+         PROBE_EN_G     => ARP_PROBE_EN_G,
          CLK_FREQ_G     => CLK_FREQ_G)
       port map (
          -- Local Configurations
@@ -155,6 +168,17 @@ begin
          arpReqSlaves  => arpReqSlaves,
          arpAckMasters => arpAckMasters,
          arpAckSlaves  => arpAckSlaves,
+         -- Address conflict detection and probing
+         probeReq      => arpProbeReq,
+         announceReq   => arpAnnounceReq,
+         conflictClr   => arpConflictClr,
+         probeNum      => arpProbeNum,
+         probeMs       => arpProbeMs,
+         probeBusy     => arpProbeBusy,
+         conflict      => arpConflict,
+         probed        => arpProbed,
+         conflictMac   => arpConflictMac,
+         conflictCnt   => arpConflictCnt,
          -- Interface to Ethernet Frame MUX/DEMUX
          ibArpMaster   => ibArpMaster,
          ibArpSlave    => ibArpSlave,
