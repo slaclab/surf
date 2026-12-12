@@ -9,18 +9,25 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Sweep the baseline pipeline, a registered-output variant, and an
-#   active-low reset variant so the programmable delay line is exercised with
-#   and without its extra output register.
+# - Sweep: Sweep the baseline pipeline, a registered-output variant, and
+#   active-low reset variants with and without the output register so the
+#   programmable delay line and its reset polarity handling are exercised in
+#   both output styles.
 # - Stimulus: Program several delay values, drive changing input patterns
-#   through the line, pause the enable, and then assert reset after valid
-#   history has accumulated.
+#   through the line, pause the enable once a nonzero word has reached the
+#   selected tap, and assert reset only after a nonzero word is visible on the
+#   output.
 # - Checks: Each output sample must equal the input sample from the requested
-#   number of cycles earlier, disabled cycles must hold the current output, and
-#   reset must clear the stored history.
+#   number of cycles earlier, disabled cycles must hold the current nonzero
+#   output, and reset must clear both the stored history and the output
+#   register. The cycle-by-cycle model tracks the output register separately
+#   so the registered-output checks cannot be satisfied by an output stuck at
+#   its INIT_G value.
 # - Timing: Latency is checked in exact clock cycles, with the
 #   registered-output case expected to add one more cycle after the programmed
-#   delay before data becomes visible.
+#   delay before data becomes visible. The output register samples the
+#   selected tap on every edge regardless of enable and is cleared on the edge
+#   where the reset of the configured polarity is active.
 
 import os
 
@@ -94,18 +101,19 @@ class TB:
         await self.settle()
 
         # Maintain a tiny software model of the delay line so each cycle can
-        # check the RTL output immediately after the active edge.
+        # check the RTL output immediately after the active edge. The optional
+        # output register samples the selected tap before the history shifts
+        # and is not gated by the enable, so it is modeled first.
         if int(self.dut.rst.value) == self.reset_active_value():
             self.history = [self.init_value for _ in range(self.delay_depth)]
             self.output_reg = self.init_value
-        elif self.current_en == 1:
-            if self.delay_depth > 1:
-                self.history = [self.current_din] + self.history[:-1]
-            else:
-                self.history = [self.current_din]
-            delayed = self.history[self.current_delay]
-            if self.reg_output:
-                self.output_reg = delayed
+        else:
+            self.output_reg = self.history[self.current_delay]
+            if self.current_en == 1:
+                if self.delay_depth > 1:
+                    self.history = [self.current_din] + self.history[:-1]
+                else:
+                    self.history = [self.current_din]
 
         expected = self.output_reg if self.reg_output else self.history[self.current_delay]
         observed = self.observed_output()
@@ -113,7 +121,7 @@ class TB:
         # reset/load edge under GHDL. Once it resolves, the test keeps checking
         # the exact delayed value cycle by cycle.
         if observed is not None:
-            assert observed == expected
+            assert observed == expected, f"dout={observed:#x} expected={expected:#x}"
         return expected
 
     async def reset(self) -> None:
@@ -127,17 +135,20 @@ class TB:
             await self.cycle()
 
 
-@cocotb.test(skip=env_flag("REG_OUTPUT_G", default=False))
+@cocotb.test()
 async def programmable_delay_test(dut):
     tb = TB(dut)
     await tb.reset()
 
     # Change the selected tap while feeding distinct words so the test proves
     # the mux picks the requested historical sample, not just the newest word.
+    # With REG_OUTPUT_G the model expects each word one cycle later, so the
+    # same sequence also proves the extra output register follows the tap.
     await tb.cycle(din=0x11, delay=0)
     await tb.cycle(din=0x22, delay=1)
     await tb.cycle(din=0x33, delay=2)
     await tb.cycle(din=0x44, delay=2)
+    await tb.cycle(din=0x55, delay=3)
 
 
 @cocotb.test()
@@ -145,11 +156,14 @@ async def enable_hold_test(dut):
     tb = TB(dut)
     await tb.reset()
 
-    # Load one delayed sample, then drop enable and confirm later input changes
-    # stop shifting the history register until enable returns.
+    # Load two words so a nonzero sample sits on the selected tap, then drop
+    # enable and confirm later input changes stop shifting the history
+    # register until enable returns.
     await tb.cycle(din=0xAA, delay=1, en=1)
+    await tb.cycle(din=0xBB, delay=1, en=1)
     held = await tb.cycle(din=0x55, delay=1, en=0)
     await tb.cycle(din=0x33, delay=1, en=0)
+    assert held == 0xAA
     assert int(dut.dout.value) == held
 
 
@@ -158,9 +172,13 @@ async def reset_behavior_test(dut):
     tb = TB(dut)
     await tb.reset()
 
-    # First move away from the reset value so the test proves reset actually
-    # clears internal history instead of merely observing the power-up state.
-    await tb.cycle(din=0xF0, delay=1)
+    # First move the output away from the reset value so the test proves reset
+    # actually clears the history and output register instead of merely
+    # observing the power-up state. The second cycle gives the optional output
+    # register time to pick up the word.
+    await tb.cycle(din=0xF0, delay=0)
+    await tb.cycle(din=0xF0, delay=0)
+    assert int(dut.dout.value) == 0xF0
 
     # Assert reset between active edges to exercise the same asynchronous-looking
     # test flow against both reset polarities and both output styles.
@@ -199,6 +217,15 @@ PARAMETER_SWEEP = [
         DELAY_G="4",
         WIDTH_G="8",
         CLK_PERIOD_NS="7",
+    ),
+    parameter_case(
+        "active_low_reset_registered_output",
+        RST_POLARITY_G="'0'",
+        SRL_EN_G="false",
+        REG_OUTPUT_G="true",
+        DELAY_G="4",
+        WIDTH_G="8",
+        CLK_PERIOD_NS="5",
     ),
 ]
 
