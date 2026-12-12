@@ -22,7 +22,7 @@
 #   on the line-rate measurement.
 # - Checks: a bathtub ends OK with the family, the sample width and the
 #   RXOUT_DIV of the seed in its meta, writes every mask word of the sampler
-#   (five per array on GTHE3 and GTHE4, ten on GTYE3 and GTYE4) with the exact
+#   (five per array on GTHE3, ten on GTHE4, GTYE3 and GTYE4) with the exact
 #   width pattern, keeps
 #   the bits that share a DRP word with a scan field, and leaves every scan
 #   register at its pre-scan value; a pair outside the width table or a divider
@@ -77,7 +77,7 @@ from surf.xilinx.eyescan._EyeScanFamilies import FAMILIES, GTHE3, GTHE4, GTYE3, 
 from surf.xilinx.eyescan._EyeScanMath import bitsPerRun, internalWidth, maskWords, sdataMask  # noqa: E402
 
 from tests.xilinx.eyescan.gthe3_eye_model import Gthe3EyeModel, fieldOf, makeGtRoot  # noqa: E402
-from tests.xilinx.eyescan.gt_new_eye_model import GTHE4_SCAN_WORDS, Gthe4EyeModel, Gtye3EyeModel, makeGthe4Root, makeGtye3Root  # noqa: E402
+from tests.xilinx.eyescan.gt_new_eye_model import CLK_PHASE_SEED, Gthe4EyeModel, Gtye3EyeModel, makeGthe4Root, makeGtye3Root  # noqa: E402
 from tests.xilinx.eyescan.gtye4_eye_model import MASK_WORDS, Gtye4EyeModel, makeGtyRoot, maskVars  # noqa: E402
 from tests.xilinx.eyescan.test_EyeScanBathtub import Hook, gauss, heldElsewhere, seedWords  # noqa: E402
 from tests.xilinx.eyescan.test_EyeScanDevice import keysOf  # noqa: E402
@@ -103,8 +103,8 @@ FAMS = {
         status=(0x251, 0x252, 0x253), scanWords=39),
     'GTHE4': SimpleNamespace(
         name='GTHE4', driver=xil.Gthe4Channel, model=Gthe4EyeModel, make=makeGthe4Root,
-        golden=HERE / 'gthe4_variables.json', additions={}, maskWords=GTHE4_SCAN_WORDS, W=32,
-        status=(0x251, 0x252, 0x253), scanWords=24),
+        golden=HERE / 'gthe4_variables.json', additions={}, maskWords=MASK_WORDS, W=32,
+        status=(0x251, 0x252, 0x253), scanWords=40),
 }
 
 # role: (DRP word, lsb, width) shared by both families
@@ -136,10 +136,10 @@ MASK_TABLE = {
         'sdataMask': [0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5],
     },
 }
-# UG578 Table B-2 gives GTYE3 the GTYE4 words; UG576 Table C-2 lists the same ten words for
-# GTHE4 but the scan writes only the five GTH words (UG576 Table 4-20 note 1)
+# UG578 Table B-2 gives GTYE3 the GTYE4 words; UG576 Table C-2 and the UltraScale+ entry of Table 4-20
+# give GTHE4 the same ten words (160-bit masks over an 80-bit Sdata bus), which a KU15P confirmed
 MASK_TABLE['GTYE3'] = MASK_TABLE['GTYE4']
-MASK_TABLE['GTHE4'] = MASK_TABLE['GTHE3']
+MASK_TABLE['GTHE4'] = MASK_TABLE['GTYE4']
 
 # GTYE4 words where two pre-existing driver variables share bits; none is a scan word
 GTYE4_OVERLAP_WORDS = {0x11, 0x60, 0xD5}
@@ -301,8 +301,8 @@ def neighbourFields(fam, gt):
     if fam.name == 'GTHE3':
         return fields + [(0x4F, 0, 4), (0x97, 11, 2)]
     if fam.name == 'GTHE4':
-        # The GTY-only mask words 5 to 9 are driver registers next to the scan words and must stay untouched
-        fields = fields + [fieldOf(getattr(gt, f'{name}{i}')) for name in ('ES_SDATA_MASK', 'ES_QUAL_MASK', 'ES_QUALIFIER') for i in range(5, 10)]
+        # The eye-scan 4T clock phase bits share DRP word 0x94 with SAMPLE_CLK_PHASE (bit 9) and unnamed bits
+        fields = fields + [(0x94, 0, 9), (0x94, 9, 1), (0x94, 12, 4)]
     named = [fieldOf(getattr(gt, name)) for name in ('FTS_LANE_DESKEW_CFG', 'RX_CAPFF_SARC_ENB', 'RX_AFE_CM_EN')]
     assert named == [(0x4F, 0, 4), (0x97, 11, 1), (0x97, 12, 1)]
     return fields + named
@@ -311,7 +311,10 @@ def neighbourFields(fam, gt):
 def test_a_scan_keeps_every_neighbour_bit_of_the_shared_words(fam, rigs):
     root, gt, model, hook = rigs(fam)
     fields = neighbourFields(fam, gt)
-    seed = {word: model.word(word) for word in (0x3C, 0x4F, 0x97)}
+    shared = (0x3C, 0x4F, 0x97) + ((0x94,) if fam.name == 'GTHE4' else ())
+    seed = {word: model.word(word) for word in shared}
+    if fam.name == 'GTHE4':
+        assert seed[0x94] == CLK_PHASE_SEED
     before = seedWords(model, gt)
     allowed = scanWords(EyeScanPort(gt, FAMILIES[fam.name]))
 
@@ -396,7 +399,8 @@ PINNED_SDATA = {
     'GTHE3': (32, [0x00FF, 0x0000, 0xFF00, 0xFFFF, 0xFFFF]),
     'GTYE4': (64, [0xFFFF, 0, 0, 0, 0] + [0xFFFF] * 5),
     'GTYE3': (64, [0xFFFF, 0, 0, 0, 0] + [0xFFFF] * 5),
-    'GTHE4': (32, [0x00FF, 0x0000, 0xFF00, 0xFFFF, 0xFFFF]),
+    # UG576 Table 4-20, UltraScale+ entry: 32-bit width is {80'b1, 32'b0, 48'b1}, so bits 79:48 are unmasked
+    'GTHE4': (32, [0xFFFF, 0xFFFF, 0xFFFF, 0x0000, 0x0000] + [0xFFFF] * 5),
 }
 
 
@@ -709,6 +713,9 @@ def test_every_role_sits_at_its_pinned_drp_field(fam):
     table = dict(COMMON_TABLE)
     table.update(errorCount=(fam.status[0], 0, 16), sampleCount=(fam.status[1], 0, 16),
                  controlStatus=(fam.status[2], 0, 4))
+    if fam.name == 'GTHE4':
+        # UG576 Table 4-20 and C-2: the eye-scan 4T clock phase bits of DRP word 0x94
+        table.update(usePcsClkPhaseSel=(0x94, 10, 1), esClkPhaseSel=(0x94, 11, 1))
     assert set(table) == set(family.regs)
     for role, field in table.items():
         assert fieldOf(getattr(gt, family.regs[role])) == field, role
@@ -777,27 +784,44 @@ def test_gtye4_hardware_verified_flag_matches_the_hardware_record():
         assert gt.EyeScan.HwVerified.get() is GTYE4.hwVerified
 
 
-def test_the_user_guide_families_are_not_hardware_verified():
-    # GTYE3 and GTHE4 were written from UG578 and UG576 without a card; the flag stays False
-    # until a battery is on record
+def test_gthe4_hardware_verified_flag_matches_the_hardware_record():
+    # Two cards. ZCU102, four PGPv4 lanes at 10.3125 Gb/s in PMA loopback: activation, bathtub,
+    # Eye and Margin passed with the forced clock phase chosen per lane and per lock. KU15P
+    # (MicrowaveMuxBpEthGen2), JESD204b lanes at 12.285 Gb/s on their links, policy Never: Eye on
+    # three lanes and Margin on the eight enabled lanes of a bay ended OK with no link drop and
+    # every register restored. The three-run opening repeatability of the KCU1500 contract is not
+    # on record for this family; see docs/plans/eyescan/README.md.
+    assert GTHE4.hwVerified is True
+    root, gt, model = build(FAMS['GTHE4'], True)
+    with root:
+        assert gt.EyeScan.HwVerified.get() is GTHE4.hwVerified
+        assert gt.EyeScan.Family.get() == 'GTHE4'
+    assert model.transactions == 0
+
+
+def test_the_user_guide_family_is_not_hardware_verified():
+    # GTYE3 was written from UG578 without a card; the flag stays False until a battery is on record
     assert GTYE3.hwVerified is False
-    assert GTHE4.hwVerified is False
-    for name in ('GTYE3', 'GTHE4'):
-        root, gt, model = build(FAMS[name], True)
-        with root:
-            assert gt.EyeScan.HwVerified.get() is False
-            assert gt.EyeScan.Family.get() == name
-        assert model.transactions == 0
+    root, gt, model = build(FAMS['GTYE3'], True)
+    with root:
+        assert gt.EyeScan.HwVerified.get() is False
+        assert gt.EyeScan.Family.get() == 'GTYE3'
+    assert model.transactions == 0
 
 
 def test_the_user_guide_descriptors_share_the_verified_tables():
-    # GTYE3 is the GTYE4 layout; GTHE4 is the GTHE3 sampler at the GTYE4 addresses
-    assert GTYE3.regs == GTYE4.regs == GTHE3.regs == GTHE4.regs
-    assert GTYE3.arrays == GTYE4.arrays
-    assert GTHE4.arrays == {role: (f'{GTHE3.arrays[role][0]}{{}}', 5) for role in GTHE3.arrays}
-    for a, b in ((GTYE3, GTYE4), (GTHE4, GTHE3)):
-        assert (a.busWidth, a.rxDataWidthCodes, a.widthCombos, a.rxOutDivCodes) == \
-               (b.busWidth, b.rxDataWidthCodes, b.widthCombos, b.rxOutDivCodes), a.name
+    # GTYE3 is the GTYE4 layout; GTHE4 is the GTYE4 mask layout and bus with the GTHE3 width and divider
+    # tables, plus the two eye-scan clock phase roles of UG576 Table 4-20
+    assert GTYE3.regs == GTYE4.regs == GTHE3.regs
+    assert GTHE4.regs == {**GTHE3.regs, 'usePcsClkPhaseSel': 'USE_PCS_CLK_PHASE_SEL', 'esClkPhaseSel': 'ES_CLK_PHASE_SEL'}
+    assert GTHE4.hasClkPhase() and not any(fam.hasClkPhase() for fam in (GTHE3, GTYE3, GTYE4))
+    assert GTYE3.arrays == GTYE4.arrays == GTHE4.arrays
+    assert GTYE3.busWidth == GTYE4.busWidth == GTHE4.busWidth == 80
+    assert (GTYE3.rxDataWidthCodes, GTYE3.widthCombos, GTYE3.rxOutDivCodes) == \
+           (GTYE4.rxDataWidthCodes, GTYE4.widthCombos, GTYE4.rxOutDivCodes)
+    assert (GTHE4.rxDataWidthCodes, GTHE4.widthCombos, GTHE4.rxOutDivCodes) == \
+           (GTHE3.rxDataWidthCodes, GTHE3.widthCombos, GTHE3.rxOutDivCodes)
+    for a in (GTYE3, GTHE4):
         assert (a.horzBits, a.countsPerHalfUiPerDiv, a.vsCodeMax) == (12, 32, 127), a.name
     assert GTYE3.phaseUnification == GTHE4.phaseUnification == 'sign'
     assert GTYE3.rateThresholdGbps == GTHE4.rateThresholdGbps == 10.0
