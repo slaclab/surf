@@ -4,6 +4,13 @@ This directory contains the Reliable SLAC Streaming Interface implementation.
 Most firmware applications should instantiate `v1/rtl/RssiCoreWrapper.vhd`
 rather than `RssiCore.vhd` directly.
 
+The [RSSI v1 specification draft](spec/rssi-v1.md) documents the wire format
+and behavioral requirements independently of any implementation. A
+[PDF reading edition](spec/rssi-v1.pdf) is available for sharing and review. See the
+[specification index](spec/README.md) for protocol review questions, and the
+[engineering notes](engineering/README.md) for implementation comparisons,
+test mappings, and recovered source references.
+
 `RssiCoreWrapper` adds the user-facing AXI Stream mux/demux and optional
 packetizer/depacketizer layer around `RssiCore`. `RssiCore` is still useful for
 focused protocol integration tests or custom wrappers that already own stream
@@ -38,8 +45,9 @@ an established connection with retransmission/keepalive enabled. The historical
 Word document are useful protocol references, but archived versions contain
 DATA/NULL-only timeout wording that does not describe deployed ACK keepalive
 behavior. The live page still needs reconciliation. This is a
-maintained statement of that behavior, not a claim that those references have
-been updated or that a complete reconciled RSSI specification exists.
+maintained statement of that behavior. The [specification draft](spec/rssi-v1.md)
+incorporates this contract and records open protocol questions; the
+archived references have not been rewritten and full conformance is not claimed.
 
 - **Client NULL generation:** NULLs supply keepalive traffic when the client
   is transmit-idle. The RTL client and Rogue v6.15.0 postpone NULL transmission
