@@ -23,6 +23,9 @@ use surf.AxiStreamPkg.all;
 use surf.SsiPkg.all;
 
 entity AxiRingBufferIpIntegrator is
+   generic (
+      RING_BUFF_ADDR_WIDTH_G : positive                 := 10;  -- Units of 2^(data words)
+      BURST_BYTES_G          : positive range 1 to 4096 := 256);
    port (
       dataClk        : in  sl;
       dataRst        : in  sl;
@@ -204,10 +207,10 @@ begin
       generic map (
          ENABLE_DEFAULT_G       => '1',
          DATA_BYTES_G           => 4,
-         RING_BUFF_ADDR_WIDTH_G => 10,
+         RING_BUFF_ADDR_WIDTH_G => RING_BUFF_ADDR_WIDTH_G,
          AXIL_CLK_IS_DATA_CLK_G => true,
          AXI_CLK_IS_DATA_CLK_G  => true,
-         BURST_BYTES_G          => 256,
+         BURST_BYTES_G          => BURST_BYTES_G,
          AXIS_CLK_IS_DATA_CLK_G => true,
          AXIS_CONFIG_G          => AXIS_CONFIG_C)
       port map (
