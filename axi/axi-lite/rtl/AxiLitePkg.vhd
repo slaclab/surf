@@ -892,11 +892,18 @@ package body AxiLitePkg is
       offset      : in    integer;
       reg         : in    slv)
    is
-      variable regTmp : slv(reg'length-1 downto 0);
+      variable regTmp      : slv(reg'length-1 downto 0);
+      variable writeEnable : sl;
    begin
       regTmp := reg;
       if (ep.axiStatus.readEnable = '1') then
+         -- Service only the read path: mask the write qualifier so a write to
+         -- this read-only address is not acknowledged here and falls through
+         -- to axiSlaveDefault
+         writeEnable              := ep.axiStatus.writeEnable;
+         ep.axiStatus.writeEnable := '0';
          axiSlaveRegister(ep, addr, offset, regTmp, "X");
+         ep.axiStatus.writeEnable := writeEnable;
       end if;
    end procedure;
 
