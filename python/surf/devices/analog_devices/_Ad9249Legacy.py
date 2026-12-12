@@ -14,7 +14,6 @@
 #-----------------------------------------------------------------------------
 
 import pyrogue as pr
-import rogue.interfaces.memory as rim
 
 
 __all__ = [
@@ -144,30 +143,22 @@ class Ad9249ReadoutGroup(pr.Device):
     def getDelay(var, read):
         return var.dependencies[0].get(read=read)
 
-    def readBlocks(self, *, recurse=True, variable=None, checkEach=False, index=-1, **kwargs):
+    def readBlocks(self, *, recurse=True, variable=None, **kwargs):
         """
         Perform background reads
         """
-        checkEach = checkEach or self.forceCheckEach
-
+        # Delegate to pr.Device.readBlocks so the per-version wait flags (checkEach, waitEach,
+        # forceWaitEach) are handled by rogue itself; this override only adds the debug freeze
         if variable is not None:
             freeze = isinstance(variable, list) and any(v.name.startswith('AdcChannel') for v in variable)
-            if freeze:
-                self.FreezeDebug(1)
-            pr.startTransaction(variable._block, type=rim.Read, checkEach=checkEach, variable=variable, index=index, **kwargs)
-            if freeze:
-                self.FreezeDebug(0)
-
         else:
-            self.FreezeDebug(1)
-            for block in self._blocks:
-                if block.bulkOpEn:
-                    pr.startTransaction(block, type=rim.Read, checkEach=checkEach, **kwargs)
-            self.FreezeDebug(0)
+            freeze = True
 
-            if recurse:
-                for key,value in self.devices.items():
-                    value.readBlocks(recurse=True, checkEach=checkEach, **kwargs)
+        if freeze:
+            self.FreezeDebug(1)
+        super().readBlocks(recurse=recurse, variable=variable, **kwargs)
+        if freeze:
+            self.FreezeDebug(0)
 
 
 class AdcTester(pr.Device):
