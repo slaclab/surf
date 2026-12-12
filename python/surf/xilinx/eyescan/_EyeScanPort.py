@@ -21,7 +21,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from surf.xilinx.eyescan._EyeScanFamilies import EyeScanFamily
+from surf.xilinx.eyescan._EyeScanFamilies import CLK_PHASE_ROLES, EyeScanFamily
 from surf.xilinx.eyescan._EyeScanMath import internalWidth, maskWords, sdataMask
 from surf.xilinx.eyescan._EyeScanTypes import (
     STATUS_OFF,
@@ -39,7 +39,8 @@ __all__ = [
 # the shadow, so a later write of any field in the word keeps its neighbours
 _PRIME_ROLES = ('control', 'horzOffset', 'vsUtSign')
 
-# Scalar roles saved before a scan and written back afterwards, in write order
+# Scalar roles saved before a scan and written back afterwards, in write order; a family with the eye-scan
+# 4T clock phase roles (CLK_PHASE_ROLES) adds them, the force bit first so the phase detector takes over again
 _RESTORE_ROLES = ('horzOffset', 'vsCode', 'vsRange', 'vsNegDir', 'vsUtSign', 'prescale')
 
 _ARRAY_ROLES = ('sdataMask', 'qualMask', 'qualifier')
@@ -116,6 +117,21 @@ class EyeScanPort:
             name = entry[0] if entry is not None else None
             raise EyeScanError(f'{self.family.name}: driver has no variable {name} for role {role}')
         return [group[i] for i in range(entry[1])]
+
+    def hasClkPhase(self) -> bool:
+        """True when the family declares the eye-scan 4T clock phase roles (``CLK_PHASE_ROLES``)."""
+        return self.family.hasClkPhase()
+
+    def restoreRoles(self) -> tuple[str, ...]:
+        """Return the scalar roles a scan saves and writes back, in write order.
+
+        Returns
+        -------
+        tuple of str
+            ``_RESTORE_ROLES``, followed by the clock phase roles when the
+            family declares them.
+        """
+        return _RESTORE_ROLES + (CLK_PHASE_ROLES if self.hasClkPhase() else ())
 
     def read(self, role: str) -> int:
         """Read ``role`` from hardware.
@@ -219,7 +235,9 @@ class EyeScanPort:
 
     def prime(self) -> None:
         """Read one variable of every shared word so no write uses a zero shadow."""
-        for role in _PRIME_ROLES:
+        # The clock phase bits share DRP word 0x094 with other fields, so that word is primed as well
+        roles = _PRIME_ROLES + (CLK_PHASE_ROLES[:1] if self.hasClkPhase() else ())
+        for role in roles:
             self.var(role).get()
         for role in _ARRAY_ROLES:
             for var in self.words(role):
@@ -240,7 +258,7 @@ class EyeScanPort:
             mask array role.
         """
         snap = {}
-        for role in _RESTORE_ROLES:
+        for role in self.restoreRoles():
             snap[role] = int(self.var(role).get(read=False))
         for role in _ARRAY_ROLES:
             snap[role] = [int(var.get(read=False)) for var in self.words(role)]
@@ -332,7 +350,7 @@ class EyeScanPort:
         registers as it found them.
 
         Every step is attempted whatever an earlier step did: the idle wait, each
-        scalar role in ``_RESTORE_ROLES`` order, then each word of the mask
+        scalar role in :meth:`restoreRoles` order, then each word of the mask
         arrays. A step that fails does not skip the later writes.
 
         Raises
@@ -355,7 +373,7 @@ class EyeScanPort:
             self.waitIdle()
 
         attempt(stop)
-        for role in _RESTORE_ROLES:
+        for role in self.restoreRoles():
             attempt(lambda role=role: self.write(role, snapshot[role]))
         for role in _ARRAY_ROLES:
             words = []

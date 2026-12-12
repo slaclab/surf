@@ -18,7 +18,7 @@
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import numpy as np
@@ -159,6 +159,10 @@ class LaneState:
     rxOutDiv: int | None
     horzHalfRange: int | None
     rxResetHook: str
+    # Eye-scan 4T clock phase bits of DRP word 0x094 (UltraScale+ GTH): USE_PCS_CLK_PHASE_SEL and
+    # ES_CLK_PHASE_SEL as read, None on a family without the roles
+    usePcsClkPhaseSel: int | None = None
+    esClkPhaseSel: int | None = None
 
 
 @dataclass
@@ -189,6 +193,12 @@ class ActivationResult:
     # the UI after a clean activation of the probe or of any scan counted no errors; empty when the
     # sampler came in step and showed data transitions
     syncWarning: str = ''
+    # ES_CLK_PHASE_SEL kept after USE_PCS_CLK_PHASE_SEL was set: the forced eye-scan 4T clock phase whose
+    # eye-centre run was in step. None on a family without the bits, or when no forced phase was in step
+    clkPhaseSel: int | None = None
+    # One dict per forced-phase eye-centre run, in order: esClkPhaseSel, errors, samples, status (raw
+    # es_control_status)
+    clkPhaseTrials: list = field(default_factory=list)
 
 
 @dataclass

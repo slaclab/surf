@@ -102,10 +102,13 @@ begin
       begin
          v := r;
 
-         -- Assert output and start counting when edge seen
+         -- Assert output and start counting when edge seen. The one-shot is
+         -- not retriggerable: the block below overrides this assignment
+         -- while a pulse is active, so an edge during the pulse (including
+         -- its last cycle) is ignored and never extends the output.
          if (edgeDet = OUT_POLARITY_G) then
             v.dataOut := OUT_POLARITY_G;
-            v.counter := r.counter + 1;
+            v.counter := 1;
          end if;
 
          -- Stop counting when PULSE_WIDTH_G counter to
