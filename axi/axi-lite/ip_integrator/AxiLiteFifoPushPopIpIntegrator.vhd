@@ -20,6 +20,8 @@ use surf.StdRtlPkg.all;
 use surf.AxiLitePkg.all;
 
 entity AxiLiteFifoPushPopIpIntegrator is
+   generic (
+      PUSH_FIFO_COUNT_G : positive := 4);
    port (
       axiClk         : in  sl;
       axiClkRst      : in  sl;
@@ -69,9 +71,12 @@ architecture rtl of AxiLiteFifoPushPopIpIntegrator is
    signal loopFifoValidVec  : slv(0 downto 0);
    signal loopFifoAEmptyVec : slv(0 downto 0);
    signal loopFifoAFullVec  : slv(0 downto 0);
-   signal pushFifoAFullVec  : slv(3 downto 0);
-   signal pushFifoValidVec  : slv(3 downto 0);
-   signal pushFifoDoutVec   : Slv36Array(3 downto 0);
+   signal pushFifoClkVec    : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoRstVec    : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoReadVec   : slv(PUSH_FIFO_COUNT_G-1 downto 0) := (others => '0');
+   signal pushFifoAFullVec  : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoValidVec  : slv(PUSH_FIFO_COUNT_G-1 downto 0);
+   signal pushFifoDoutVec   : Slv36Array(PUSH_FIFO_COUNT_G-1 downto 0);
    signal popFifoFullVec    : slv(0 downto 0);
    signal popFifoAFullVec   : slv(0 downto 0);
    signal popFifoPFullVec   : slv(0 downto 0);
@@ -119,6 +124,14 @@ begin
          axilWriteSlave  => axilWriteSlave);
 
    ---------------------------------------------------------------------------
+   -- Push FIFO lane fan-out: every lane shares the exposed clock and reset,
+   -- and only lane 0 is read through the wrapper
+   ---------------------------------------------------------------------------
+   pushFifoClkVec     <= (others => pushFifoClk);
+   pushFifoRstVec     <= (others => pushFifoRst);
+   pushFifoReadVec(0) <= pushFifoRead;
+
+   ---------------------------------------------------------------------------
    -- DUT
    ---------------------------------------------------------------------------
    U_DUT : entity surf.AxiLiteFifoPushPop
@@ -127,7 +140,7 @@ begin
          POP_SYNC_FIFO_G   => true,
          LOOP_FIFO_EN_G    => true,
          LOOP_FIFO_COUNT_G => 1,
-         PUSH_FIFO_COUNT_G => 4,
+         PUSH_FIFO_COUNT_G => PUSH_FIFO_COUNT_G,
          PUSH_SYNC_FIFO_G  => true,
          RANGE_LSB_G       => 8)
       port map (
@@ -150,11 +163,11 @@ begin
          popFifoFull    => popFifoFullVec,
          popFifoAFull   => popFifoAFullVec,
          popFifoPFull   => popFifoPFullVec,
-         pushFifoClk    => (0 => pushFifoClk, 1 => pushFifoClk, 2 => pushFifoClk, 3 => pushFifoClk),
-         pushFifoRst    => (0 => pushFifoRst, 1 => pushFifoRst, 2 => pushFifoRst, 3 => pushFifoRst),
+         pushFifoClk    => pushFifoClkVec,
+         pushFifoRst    => pushFifoRstVec,
          pushFifoValid  => pushFifoValidVec,
          pushFifoDout   => pushFifoDoutVec,
-         pushFifoRead   => (0 => pushFifoRead, 1 => '0', 2 => '0', 3 => '0'));
+         pushFifoRead   => pushFifoReadVec);
 
    ---------------------------------------------------------------------------
    -- Flatten the single exposed FIFO lanes

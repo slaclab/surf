@@ -286,15 +286,13 @@ begin
             almost_empty  => open,
             empty         => open);
 
+      pushFifoAFull(i) <= ipushFifoAFull(i);
    end generate;
 
    U_PushUnused : if PUSH_FIFO_COUNT_G /= PUSH_COUNT_C generate
       ipushFifoAFull(PUSH_COUNT_C-1 downto PUSH_FIFO_COUNT_G) <= (others => '0');
-      pushFifoAFull(PUSH_COUNT_C-1 downto PUSH_FIFO_COUNT_G)  <= (others => '0');
       ipushFifoFull(PUSH_COUNT_C-1 downto PUSH_FIFO_COUNT_G)  <= (others => '0');
    end generate;
-
-   pushFifoAFull <= ipushFifoAFull;
 
    -----------------------------------------
    -- AXI Lite

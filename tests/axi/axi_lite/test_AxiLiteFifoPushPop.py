@@ -9,13 +9,16 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Keep one stable single-pop, single-loop, single-exposed-push view of
-#   the wrapper even though the internal push side is widened to a power-of-two
-#   count to avoid the DUT's current elaboration bug.
+# - Sweep: PUSH_FIFO_COUNT_G of 1 (the DUT default), 3 (a non-power-of-two
+#   count whose internal lane vectors are padded to 4), and 4 (a power of two),
+#   all through the IP-integrator wrapper with one pop FIFO, one loop FIFO, and
+#   push lane 0 exposed on a shared synchronous clock.
 # - Stimulus: Seed one pop word, access the loop FIFO region, write into the
-#   push region, and drain the exported push FIFO word through its handshake.
-# - Checks: The pop and loop reads must return the expected data shape, and the
-#   push path must emit the expected packed address/data word.
+#   push region, drain the exported push FIFO word through its handshake, and
+#   read back the push lane 0 status word.
+# - Checks: The pop and loop reads must return the expected data shape, the
+#   push path must emit the expected packed address/data word, and the drained
+#   push lane must report neither full nor almost-full.
 # - Timing: The bench waits on the real loop-valid and push-valid signals so
 #   the wrapper is checked through the DUT's actual FIFO retirement behavior.
 
@@ -25,7 +28,7 @@ import pytest
 from tests.common.regression_utils import sample_after_tpd
 from cocotbext.axi import AxiLiteBus, AxiLiteMaster, AxiResp
 
-from tests.common.regression_utils import run_surf_vhdl_test, start_lockstep_clocks
+from tests.common.regression_utils import parameter_case, run_surf_vhdl_test, start_lockstep_clocks
 
 
 class TB:
@@ -123,14 +126,26 @@ async def combined_pop_loop_and_push_spaces_test(dut):
     await tb.axil_write(0x20C, 0xCAFEBABE)
     pushed = await tb.pop_push_fifo()
 
+    # Reading the push region returns the addressed lane's status: bit 0 is
+    # full and bit 1 is almost-full. Lane 0 has just been drained.
+    push_status = await tb.axil_read(0x200)
+
     # As with the standalone pop/loop bench, bit 0 is overlaid with the DUT's
     # valid-bit convention on the readable FIFO-backed spaces.
     assert pop_value == (0x12345678 & ~0x1)
     assert loop_value == (0x89ABCDEF & ~0x1)
     assert pushed == ((0x3 << 32) | 0xCAFEBABE)
+    assert (push_status & 0x3) == 0
 
 
-@pytest.mark.parametrize("parameters", [pytest.param({}, id="single_pop_loop_push")])
+PARAMETER_SWEEP = [
+    parameter_case("push_count_1", PUSH_FIFO_COUNT_G="1"),
+    parameter_case("push_count_3", PUSH_FIFO_COUNT_G="3"),
+    parameter_case("push_count_4", PUSH_FIFO_COUNT_G="4"),
+]
+
+
+@pytest.mark.parametrize("parameters", PARAMETER_SWEEP)
 def test_AxiLiteFifoPushPop(parameters):
     run_surf_vhdl_test(
         test_file=__file__,
