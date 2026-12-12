@@ -21,7 +21,7 @@ class FirFilterSingleChannel(pr.Device):
             name        = 'Taps',
             description = 'FIR filter tap coefficients array (fixed-point)',
             offset      = 0,
-            disp        = '{:0.04f}',
+            disp        = '{}',
             bitSize     = 32*numberTaps,
             valueBits   = coeffWordBitSize,
             numValues   = numberTaps,
