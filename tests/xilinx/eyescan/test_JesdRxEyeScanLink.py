@@ -266,11 +266,11 @@ def test_bathtub_ends_ok_and_records_the_jesd_evidence(jesdLanes, family, tmp_pa
     assert extra['bay'] == 0
     assert set(extra['countersBefore']) == COUNTERS
     assert extra['countersBefore']['LinkReady'] == 1
-    assert set(extra['rawBefore']) == {'0x3C', '0x4F', '0x93', '0x97', 'Enable', 'Ctrl'}
+    assert set(extra['rawBefore']) == {'0x3C', '0x4F', '0x93', '0x94', '0x97', 'Enable', 'Ctrl'}
     assert meta['engine']['family'] == family
     out = capsys.readouterr().out
     assert 'Lane[0] bathtub status=OK' in out
-    assert 'Lane[0] raw words: 0x4F/0x93/0x97 unchanged, 0x3C unchanged except bits 9:8, Enable unchanged, Ctrl unchanged' in out
+    assert 'Lane[0] raw words: 0x4F/0x93/0x94/0x97 unchanged, 0x3C unchanged except bits 9:8, Enable unchanged, Ctrl unchanged' in out
     # The scan pulsed the shared reset and left the control word as it found it
     assert any(addr == CTRL_WORD and value & (1 << 2) for addr, value in mem.writes)
     assert mem.words[CTRL_WORD] == CTRL_SEED

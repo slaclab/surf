@@ -326,6 +326,7 @@ jobs:
               tests/devices/test_Pac1954Tmp451.py \
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
+              tests/ethernet/LldpEngine/test_LldpEngineRogue.py \
               tests/xilinx/eyescan
 
       - name: Code Coverage
