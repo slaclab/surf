@@ -9,14 +9,10 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Two power-of-two push configurations of the IP-integrator wrapper
-#   with one pop and one loop FIFO: four push FIFOs with RANGE_LSB_G=8 (the
-#   original fixture) and eight push FIFOs with RANGE_LSB_G=10. Eight push
-#   FIFOs with RANGE_LSB_G=8 is deliberately excluded: the push index then
-#   occupies address bits 8..6 while the space selector sits at bits 9..8, so
-#   FIFOs 4..7 cannot be addressed, and the RTL rejects that configuration at
-#   elaboration. Non-power-of-two push counts are excluded because the unused
-#   push-lane tie-off has a separate elaboration bug.
+# - Sweep: One pop and one loop FIFO with four push FIFOs at RANGE_LSB_G=8
+#   or eight at 9 (minimum valid) and 10. A separate negative test places
+#   the selector at bit 8 with eight FIFOs and checks the RTL assertion
+#   because the push index already occupies bits 8..6.
 # - Stimulus: Seed one pop word and read it; write and read the loop space;
 #   write one distinct payload with a distinct address nibble into every push
 #   FIFO; fill the highest-index push FIFO until its status reports full.
@@ -267,6 +263,7 @@ async def push_fifo_full_status_decode_test(dut):
 
 PARAMETER_SWEEP = [
     parameter_case("push4_range_lsb_8", PUSH_FIFO_COUNT_G="4", RANGE_LSB_G="8"),
+    parameter_case("push8_range_lsb_9", PUSH_FIFO_COUNT_G="8", RANGE_LSB_G="9"),
     parameter_case("push8_range_lsb_10", PUSH_FIFO_COUNT_G="8", RANGE_LSB_G="10"),
 ]
 
@@ -279,3 +276,16 @@ def test_AxiLiteFifoPushPop(parameters):
         parameters=parameters,
         extra_env=parameters,
     )
+
+
+def test_push_index_overlaps_space_selector(caplog):
+    # GHDL stops at time zero. Check the diagnostic as well as the failure so
+    # an unrelated build error or a later FIFO timeout cannot pass this test.
+    with caplog.at_level("INFO", logger="cocotb"), pytest.raises(SystemExit):
+        run_surf_vhdl_test(
+            test_file=__file__,
+            toplevel="surf.axilitefifopushpopipintegrator",
+            parameters={"PUSH_FIFO_COUNT_G": "8", "RANGE_LSB_G": "8"},
+        )
+
+    assert "RANGE_LSB_G is too small for PUSH_FIFO_COUNT_G: must be greater than 8" in caplog.text
