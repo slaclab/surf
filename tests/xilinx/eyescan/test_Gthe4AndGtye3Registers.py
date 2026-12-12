@@ -23,8 +23,10 @@
 #   eye-scan fields of both channel drivers sit at the GTYE4 addresses; the
 #   GTHE4 divider enums stop at 16 and the GTYE3 ones reach 32; every other
 #   enum equals the Gtye4Channel enum of the same name; a primed set keeps the
-#   neighbouring bits of DRP words 0x4F and 0x97; the GTHE4 scan never writes
-#   the GTY-only mask words 5 to 9; every role resolves and a missing role
+#   neighbouring bits of DRP words 0x4F and 0x97; both scans write the ten
+#   mask words of each array (UG576 Table 4-20, UltraScale+ entry, and UG578
+#   Table 4-20) and the GTHE4 descriptor alone carries the eye-scan 4T clock
+#   phase roles of DRP word 0x94; every role resolves and a missing role
 #   raises EyeScanError naming it.
 # - Timing: synchronous memory transactions with a bounded Rogue timeout.
 #
@@ -209,18 +211,22 @@ def test_gtye3_word_0xfb_overlap_is_declared():
     assert not any(n.overlapEn for n in xil.Gthe4Channel(name='I').nodes.values() if isinstance(n, pr.RemoteVariable))
 
 
-def test_gthe4_scan_words_are_the_five_gth_words(chan):
+def test_both_scans_write_the_ten_mask_words_and_only_gthe4_forces_the_clock_phase(chan):
     cls, modelCls, family, golden, count = CHANNELS[chan]
     gt = cls(name='G')
     port = EyeScanPort(gt, family)
     scanned = {var.offset >> 2 for role in family.arrays for var in port.words(role)}
-    gtyOnly = {word for words in MASK_WORDS.values() for word in words[5:]}
+    upper = {word for words in MASK_WORDS.values() for word in words[5:]}
+    # UG576 Table 4-20 (UltraScale+ entry) and UG578 Table 4-20: 160-bit masks over an 80-bit Sdata bus
+    assert family.busWidth == 80 and upper <= scanned
     if chan == 'GTHE4':
-        assert family.busWidth == 40 and not scanned & gtyOnly
-        # The GTY-only words stay plain driver registers
-        assert all(hasattr(gt, f'{name}{i}') for name in MASK_WORDS for i in range(5, 10))
+        # UG576 Table 4-20: USE_PCS_CLK_PHASE_SEL and ES_CLK_PHASE_SEL, DRP word 0x94 bits 10 and 11
+        assert family.hasClkPhase() and port.hasClkPhase()
+        assert fieldOf(port.var('usePcsClkPhaseSel')) == (0x94, 10, 1)
+        assert fieldOf(port.var('esClkPhaseSel')) == (0x94, 11, 1)
     else:
-        assert family.busWidth == 80 and gtyOnly <= scanned
+        # UG578 lists the two bits as reserved, so the GTYE3 scan leaves them alone
+        assert not family.hasClkPhase() and not port.hasClkPhase()
 
 
 def test_new_rw_fields_land_on_their_bits_with_a_primed_set(lane):
