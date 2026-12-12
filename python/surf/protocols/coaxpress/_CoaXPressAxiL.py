@@ -251,7 +251,7 @@ class CoaXPressAxiL(pr.Device):
             disp         = '{:0.3f}',
             dependencies = [self.TrigPulseWidthRaw],
             linkedGet    = lambda read: (float(self.TrigPulseWidthRaw.get(read=read)+1) * 0.0032),
-            linkedSet    = lambda value, write: self.TrigPulseWidthRaw.set(int(value/0.0032)-1, write=write),
+            linkedSet    = lambda value, write: self.TrigPulseWidthRaw.set(round(value/0.0032)-1, write=write),
         ))
 
         self.add(pr.RemoteCommand(
