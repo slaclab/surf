@@ -92,7 +92,7 @@ class AxiStreamDmaV2Desc(pr.Device):
             mode        = 'RO',
             offset      = 0x28,
             bitOffset   = 0,
-            bitSize     = 24,
+            bitSize     = 32,
             disp        = '{:d}',
         ))
 
