@@ -42,6 +42,7 @@ setup (
              'surf/devices/ti',
              'surf/devices/transceivers',
              'surf/ethernet/gige',
+             'surf/ethernet/lldp',
              'surf/ethernet/mac',
              'surf/ethernet/ten_gig',
              'surf/ethernet/udp',

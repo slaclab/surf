@@ -101,7 +101,7 @@ begin
             -- Read Ports
             rdclk   => rd_clk,
             rdreq   => sRdEn,
-            q       => dout,
+            q       => dataOut,
             rdempty => fifoEmpty,
             rdusedw => rdCount);
 
@@ -129,7 +129,7 @@ begin
             usedw => wrCount,
             -- Read Ports
             rdreq => sRdEn,
-            q     => dout,
+            q     => dataOut,
             empty => fifoEmpty);
 
       rdCount <= wrCount;

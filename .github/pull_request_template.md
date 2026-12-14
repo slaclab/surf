@@ -1,15 +1,11 @@
-<!--- Provide a one sentence summary of your changes in the Title above -->
+<!-- Use a concise, plain-language title describing the change, e.g. "Fix RSSI receive timeout handling". Do not use prefixes such as "fix(rssi):", "feat:", or "docs:". -->
 
 ### Description
-<!--- Describe your changes in detail. This could include code examples, etc. -->
-<!--- If you leave this blank your PR will not be accepted. -->
-<!--- What you enter here will go into the release notes when this change is included in a release, it is important that it be clean and readable. -->
+<!-- Required; this text goes into the release notes. In one or two clear sentences, explain the problem or need and the resulting change. Use a short list only for distinct changes. Keep it concise and human readable; omit work logs and file-by-file summaries. -->
+<!-- For bug fixes, describe the trigger, incorrect behavior, and corrected behavior. Avoid vague claims such as "improve robustness". Call out changes to public interfaces, register maps, defaults, or dependencies, including any action downstream users must take. -->
 
 ### Details
-<!-- Optional. Use if for anything that is relevant to discussion of the change, but too detailed to belong in the release notes. Otherwise you can delete this section -->
-
-### JIRA
-<!--- Optional. Provide a link to any relevate JIRA ticket here. Otherwise you can delete this section -->
+<!-- Optional. Include only context needed for review, such as compatibility concerns or significant design decisions. Call out relevant tests NOT run, why, and what remains unverified, plus any unresolved failures or known limitations. Relevant tests are expected to have been run before review; omit routine validation/testing sections, passing-test lists, and command transcripts unless requested. Do state validation that CI cannot show, such as hardware tests. Delete this section if unused. -->
 
 ### Related
-<!--- Optional. Provide links to any related Pull Requests. Otherwise you can delete this section -->
+<!-- Optional. Link to related GitHub issues and pull requests. Use "Closes #NNN" only when this PR fully resolves the issue; use "Related to #NNN" for partial work or context. PRs into pre-release do not auto-close issues, so close the issue manually once the fix is merged. Delete this section if unused. -->
