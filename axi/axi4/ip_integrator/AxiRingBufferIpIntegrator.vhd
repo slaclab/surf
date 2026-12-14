@@ -24,7 +24,7 @@ use surf.SsiPkg.all;
 
 entity AxiRingBufferIpIntegrator is
    generic (
-      RING_BUFF_ADDR_WIDTH_G : positive                 := 10;  -- Units of 2^(data words)
+      RING_BUFF_ADDR_WIDTH_G : positive range 1 to 14   := 10;  -- 16-bit byte addresses allow up to 2**14 32-bit words
       BURST_BYTES_G          : positive range 1 to 4096 := 256);
    port (
       dataClk        : in  sl;

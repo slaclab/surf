@@ -236,6 +236,12 @@ begin
    assert (isPowerOf2(BURST_BYTES_G) = true)
       report "BURST_BYTES_G must be power of 2" severity failure;
 
+   assert (BURST_BYTES_C >= DATA_BYTES_G)
+      report "Effective AXI burst must contain at least one data word" severity failure;
+
+   assert (BURST_BITSIZE_C <= MEM_BITSIZE_C)
+      report "Ring buffer must hold at least one effective AXI burst" severity failure;
+
    U_AxiLiteAsync : entity surf.AxiLiteAsync
       generic map (
          TPD_G           => TPD_G,
