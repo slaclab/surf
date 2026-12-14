@@ -321,17 +321,18 @@ class AxiPciePhy(pr.Device):
                 adjusted_ptr = ptr - 0x40
 
                 # Go to the Capabilities Pointer offset and get the Capabilities Express Endpoint offset
-                ptrOffset = self.DevSpecRegion.value()[adjusted_ptr + 1] - 0x40
+                ptrOffset = int(self.DevSpecRegion.value()[adjusted_ptr + 1]) - 0x40
 
                 # Capabilities Express Endpoint offset
-                dev_spec_values = self.DevSpecRegion.value()
+                # Cast to Python int: rogue >= v6.6.0 returns uint8 elements, which drop the high byte on '<< 8'
+                dev_spec_values = [int(x) for x in self.DevSpecRegion.value()]
                 linkCap = dev_spec_values[ptrOffset + 0x0C] | (dev_spec_values[ptrOffset + 0x0D] << 8)
                 linkStatus = dev_spec_values[ptrOffset + 0x12] | (dev_spec_values[ptrOffset + 0x13] << 8)
 
                 # Set the link speed and width capabilities
                 self.LnkCapSpeed.set( int((linkCap >> 0) & 0xF) )
-                self.LnkCapWidth.set( int((linkCap >> 4) & 0xFF) )
+                self.LnkCapWidth.set( int((linkCap >> 4) & 0x3F) )
 
                 # Set the link speed and width status
                 self.LnkStaSpeed.set( int((linkStatus >> 0) & 0xF) )
-                self.LnkStaWidth.set( int((linkStatus >> 4) & 0xFF) )
+                self.LnkStaWidth.set( int((linkStatus >> 4) & 0x3F) )
