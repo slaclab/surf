@@ -9,8 +9,11 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Sweep a common-clock case and an asynchronous multi-clock case so
-#   the vector counter is covered with and without CDC latency.
+# - Sweep: Sweep a common-clock case and two asynchronous multi-clock cases so
+#   the vector counter is covered with and without CDC latency. The second
+#   async case uses an active-low synchronous reset so the write-domain
+#   transfer FSM and the read-domain counter registers are checked against
+#   RST_POLARITY_G instead of a hard-coded active-high reset.
 # - Stimulus: Pulse several lanes independently, then continue pulsing until
 #   selected lanes hit rollover before asserting the counter-reset path.
 # - Checks: Each lane's counter must increment independently, rollover must
@@ -171,6 +174,17 @@ PARAMETER_SWEEP = [
         "async_clock_domains",
         RST_ASYNC_G="true",
         RST_POLARITY_G="'1'",
+        COMMON_CLK_G="false",
+        CNT_RST_EDGE_G="true",
+        CNT_WIDTH_G="3",
+        WIDTH_G="3",
+        WR_CLK_PERIOD_NS="5",
+        RD_CLK_PERIOD_NS="7",
+    ),
+    parameter_case(
+        "active_low_async_clock_domains",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'0'",
         COMMON_CLK_G="false",
         CNT_RST_EDGE_G="true",
         CNT_WIDTH_G="3",

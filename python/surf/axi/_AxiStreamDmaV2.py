@@ -72,7 +72,7 @@ class AxiStreamDmaV2Desc(pr.Device):
             name        = 'RdBaseAddr',
             description = 'Base address of the read descriptor ring in memory',
             mode        = 'RO',
-            offset      = 0x14,
+            offset      = 0x18,
             bitOffset   = 0,
             bitSize     = 64,
         ))
@@ -85,14 +85,6 @@ class AxiStreamDmaV2Desc(pr.Device):
             bitOffset   = 0,
             bitSize     = 1,
         ))
-        self.add(pr.RemoteVariable(
-            name        = 'BufBaseAddr',
-            description = 'Base address of the DMA data buffer pool',
-            mode        = 'RO',
-            offset      = 0x24,
-            bitOffset   = 0,
-            bitSize     = 32,
-        ))
 
         self.add(pr.RemoteVariable(
             name        = 'MaxSize',
@@ -100,7 +92,7 @@ class AxiStreamDmaV2Desc(pr.Device):
             mode        = 'RO',
             offset      = 0x28,
             bitOffset   = 0,
-            bitSize     = 24,
+            bitSize     = 32,
             disp        = '{:d}',
         ))
 
