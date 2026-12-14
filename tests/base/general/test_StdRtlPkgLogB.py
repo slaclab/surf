@@ -19,6 +19,9 @@
 #   computed with exact Python integers rather than floating-point logarithms.
 #   The table read back from the DUT must contain the remainder-dropping cases
 #   so a degenerate table cannot pass vacuously, and every base must be >= 2.
+#   The wrapper also asserts logB(integer'high/2 + 1, integer'high) = 2, a
+#   boundary too wide for a lane; an overflow or wrong result there stops the
+#   simulation and fails this test.
 # - Timing: Combinational constants, sampled once after one nanosecond.
 
 import cocotb

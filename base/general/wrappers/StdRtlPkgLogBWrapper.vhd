@@ -7,6 +7,8 @@
 -- (base, number) pairs and flattens the table and its results into 16-bit
 -- lanes so cocotb can check every case against an exact integer oracle.
 -- Lane i occupies bits 16*i+15 downto 16*i of each output. No clocks or state.
+-- A concurrent assertion covers the integer'high boundary, which is too wide
+-- for a lane.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -46,6 +48,12 @@ architecture mapping of StdRtlPkgLogBWrapper is
       1, 2, 3, 5, 8, 9, 1025, 2, 8, 9, 10, 50, 100, 101, 1001, 257);
 
 begin
+
+   -- Upper boundary, which does not fit a 16-bit lane: rounding the quotient up
+   -- must not overflow when number is integer'high
+   assert logB(integer'high/2 + 1, integer'high) = 2
+      report "logB failed at integer'high"
+      severity failure;
 
    GEN_LANE : for i in 0 to TABLE_SIZE_C-1 generate
       baseFlat(LANE_WIDTH_C*i+LANE_WIDTH_C-1 downto LANE_WIDTH_C*i)   <= toSlv(BASE_C(i), LANE_WIDTH_C);
