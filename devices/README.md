@@ -13,3 +13,7 @@ Keep register maps and control names aligned with vendor data sheets and with th
 The Analog Devices tree includes the shared [`adcDdr`](AnalogDevices/adcDdr/)
 source-synchronous readout and software-calibration infrastructure used by the
 normalized AD9249, AD9252, and AD9681 implementations.
+
+Monitor support includes the [PAC1954 register table and simulation model](Microchip/pac1954/README.md)
+and [TMP451 simulation model](Ti/tmp451/README.md), with matching PyRogue
+drivers and [focused regressions](../tests/devices/README.md).

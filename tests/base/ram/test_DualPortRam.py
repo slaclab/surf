@@ -9,17 +9,20 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Sweep `read-first` and `write-first` mode, the optional port-B
-#   output register, block vs distributed memory, byte-write enable, and
-#   active-high vs active-low reset so the wrapper-facing RAM modes are all
-#   touched once.
+# - Sweep: Sweep `read-first`, `write-first`, and `no-change` mode, the
+#   optional port-B output register, block vs distributed memory, byte-write
+#   enable, and active-high vs active-low reset so the wrapper-facing RAM modes
+#   are all touched once. The `no-change` case holds `weaByte` at the all-ones
+#   DualPortRam port default with `BYTE_WR_EN_G=false`.
 # - Stimulus: Write and read through both ports, create same-address read/write
 #   interactions to expose mode semantics, apply partial byte masks, optionally
-#   collide port-A writes with port-B reads, and then assert reset on the B
-#   side.
+#   collide port-A writes with port-B reads, write through `wea` alone while
+#   `weaByte` stays at all ones, and then assert reset on the B side.
 # - Checks: The bench checks cross-port readback, port-A read-during-write
-#   behavior, byte-lane merging, the extra hold behavior from `DOB_REG_G`, and
-#   reset clearing of the registered output.
+#   behavior, byte-lane merging, the extra hold behavior from `DOB_REG_G`,
+#   reset clearing of the registered output, and that a `no-change` port-A
+#   read is gated by the effective write enable rather than the ignored byte
+#   mask.
 # - Timing: Results are checked on `clka` and `clkb` edges separately, and the
 #   registered B-output case is expected to hold the previous value for one
 #   extra destination cycle.
@@ -197,6 +200,37 @@ async def cross_port_collision_test(dut):
     assert await tb.read_b(5) == 0x2468
 
 
+@cocotb.test(skip=not env_flag("CHECK_UNCONNECTED_WEA_BYTE", default=False))
+async def no_change_unconnected_wea_byte_test(dut):
+    tb = TB(dut)
+    await tb.warmup()
+
+    # DualPortRam defaults `weaByte` to all ones, so a client that leaves that
+    # port open and writes through `wea` with `BYTE_WR_EN_G=false` presents a
+    # constant all-ones mask to TrueDualPortRamInferred. A cocotb toplevel
+    # cannot leave a port unconnected, so hold the same all-ones value for the
+    # whole scenario instead. The byte mask is ignored for writes in this
+    # configuration, so the `no-change` port-A read must be gated by `wea`
+    # alone; a read gated on the raw mask would never update `douta`.
+    dut.weaByte.value = tb.full_byte_mask("weaByte")
+
+    for addr, value in ((6, 0xA5A5), (7, 0x5A5A)):
+        dut.addra.value = addr
+        dut.dina.value = value
+        dut.wea.value = 1
+        await RisingEdge(dut.clka)
+        await tb.settle()
+        dut.wea.value = 0
+
+    # Port A must read back both words while `weaByte` is still all ones.
+    assert await tb.read_a(6) == 0xA5A5
+    assert await tb.read_a(7) == 0x5A5A
+
+    # Port B confirms the words were stored by the `wea`-only writes.
+    assert await tb.read_b(6) == 0xA5A5
+    assert await tb.read_b(7) == 0x5A5A
+
+
 PARAMETER_SWEEP = [
     parameter_case(
         "block_read_first",
@@ -260,6 +294,23 @@ PARAMETER_SWEEP = [
         RST_ASYNC_G="false",
         RST_POLARITY_G="'1'",
         CHECK_CROSS_PORT_COLLISION="1",
+        CLKA_PERIOD_NS="5",
+        CLKB_PERIOD_NS="5",
+    ),
+    parameter_case(
+        "block_no_change_unconnected_wea_byte",
+        MEMORY_TYPE_G="block",
+        REG_EN_G="true",
+        DOA_REG_G="false",
+        DOB_REG_G="false",
+        MODE_G="no-change",
+        BYTE_WR_EN_G="false",
+        DATA_WIDTH_G="16",
+        BYTE_WIDTH_G="8",
+        ADDR_WIDTH_G="4",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'1'",
+        CHECK_UNCONNECTED_WEA_BYTE="1",
         CLKA_PERIOD_NS="5",
         CLKB_PERIOD_NS="5",
     ),

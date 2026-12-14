@@ -141,27 +141,40 @@ def warm(gt, model):
     model.activate()
 
 
+def activationRuns(model):
+    """Runs a clean activation makes: the eye-centre run, plus the forced clock phase run of the GTHE4."""
+    return 2 if model.FAMILY == 'GTHE4' else 1
+
+
 def emptyAfterActivation(model):
-    """Every run after the activation run reaches END with no samples; a reset ends the condition."""
+    """Every run after the activation runs reaches END with no samples; a reset ends the condition."""
     reset = model.pmaReset
+    ends = []
 
     def pulse():
         model.zeroSamples = False
+        ends.clear()
         reset()
 
     def onState(name):
         if name == 'END':
-            model.zeroSamples = True
+            ends.append(name)
+            if len(ends) >= activationRuns(model):
+                model.zeroSamples = True
 
     model.pmaReset = pulse
     model.onState = onState
 
 
 def stickAfterActivation(model):
-    """Every run after the activation run stays in COUNT until its deadline."""
+    """Every run after the activation runs stays in COUNT until its deadline."""
+    ends = []
+
     def onState(name):
         if name == 'END':
-            model.stuckStatus = 0x6
+            ends.append(name)
+            if len(ends) >= activationRuns(model):
+                model.stuckStatus = 0x6
 
     model.onState = onState
 
@@ -178,8 +191,8 @@ def test_the_probe_of_a_static_lane_is_closed_with_the_warning(rig):
     assert 'counts -64 and +64' in res.syncWarning
     assert res.sampleCount == SAMPLE_MAX
     assert hook.pulses == 1
-    # The activation run, then the runs at +half and -half
-    assert model.runs == 3
+    # The activation runs, then the runs at +half and -half
+    assert model.runs == activationRuns(model) + 2
     assert model.getField(gt.ES_CONTROL) == 0
     assert seedWords(model, gt) == before
 
@@ -207,7 +220,7 @@ def test_the_probe_of_a_healthy_lane_stays_ok_after_one_edge_run(rig, berFn):
     assert res.status is ScanStatus.OK, res.message
     assert res.syncWarning == ''
     # Errors at +half are the transitions: the run at -half is not needed
-    assert model.runs == 2
+    assert model.runs == activationRuns(model) + 1
 
 
 def test_an_edge_run_that_counts_no_samples_makes_the_probe_not_enabled(rig):
@@ -348,10 +361,11 @@ def test_a_scan_of_a_healthy_lane_runs_one_edge_run(rig):
     res = gt.EyeScan.runBathtub(step=16, floor=FLOOR, probeWindow=WINDOW, lineRateGbps=6.25)
 
     assert res.status is ScanStatus.OK, res.message
-    # Run 0 is the activation run at the eye centre; run 1 is the run at +half that finds the transitions
-    assert model.runLog[0] == (0, 0, 0, 0)
-    assert model.runLog[1] == (64, 0, 0, 0)
-    assert model.runLog[2][0] == -64
+    # The activation runs are at the eye centre; the run at +half that finds the transitions follows
+    edge = activationRuns(model)
+    assert model.runLog[:edge] == [(0, 0, 0, 0)] * edge
+    assert model.runLog[edge] == (64, 0, 0, 0)
+    assert model.runLog[edge + 1][0] == -64
 
 
 def axisOf(counts, errors):
