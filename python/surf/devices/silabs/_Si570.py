@@ -116,6 +116,8 @@ class Si570(pr.Device):
 
     def __init__(self, factory_freq: float, max_freq: float = 1417.5, **kwargs: Any) -> None:
         """Create the Si570 model."""
+        # Device.waitBlocks() was added in rogue v6.14.0
+        rogue.Version.minVersion('6.14.0')
         if not math.isfinite(factory_freq) or factory_freq <= 0:
             raise ValueError('factory_freq must be a positive finite frequency in MHz')
         if not math.isfinite(max_freq) or max_freq <= 0:
