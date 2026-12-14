@@ -42,10 +42,11 @@ class AxiRingBuffer(pr.Device):
 
         self.add(pr.RemoteVariable(
             name        = 'BURST_BYTES_G',
-            description = 'BURST_BYTES_G generic',
+            description = 'Effective AXI burst size: BURST_BYTES_G generic clamped to 256 beats',
             offset      = 0x08,
             bitSize     = 16,
             bitOffset   = 8,
+            mode        = 'RO',
             units       = 'Bytes',
             disp        = '{:d}',
         ))
