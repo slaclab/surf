@@ -14,22 +14,29 @@
 #   second case configures 2048-byte (512-beat) bursts on a 512-word ring,
 #   more than the 256 beats an AXI4 AWLEN/ARLEN field can describe, so the DUT
 #   must clamp the burst to 1024 bytes (256 beats) on both AXI channels.
-# - Stimulus: Drive a free-running sample ramp with dataValid held high. The
-#   burst scenario only streams writes; the capture scenario also pulses the
+# - Stimulus: Drive a sample ramp with dataValid held high. The burst
+#   scenario only streams writes; the capture scenario also pulses the
 #   external trigger after the ring has been primed and lets the DUT fetch the
-#   frame from an AXI RAM model.
+#   frame from an AXI RAM model. The finite-source scenarios trigger on the
+#   first or last beat of a burst, then stop the ramp one burst after the
+#   trigger burst, the last sample the post-trigger BRAM capture consumes. The
+#   last-beat case also throttles the AXI-Stream sink.
 # - Checks: For every accepted AW burst, AWLEN+1 must equal the number of W
 #   handshakes until WLAST, and consecutive AW addresses must advance by
 #   exactly one burst, wrapping at the ring size. During readout every AR must
 #   carry the same clamped ARLEN and step by one burst until a full ring has
 #   been requested. The exported AXI-Stream frame must be exactly one ring of
 #   consecutive samples ending one effective burst after the trigger sample.
+#   With a finite source the frame must still arrive, so the BRAM capture
+#   cannot wait for more valid samples than one burst of beats.
 # - Timing: AXI handshakes are sampled at the falling edge, after the DUT's
 #   registered TPD update and the RAM model's ready update, so a VALID/READY
 #   pair seen there is the transfer accepted on the next rising edge and the
 #   bench checks it before the RAM model consumes it. The bench allows tens of
 #   microseconds for the trigger-to-stream turnaround because the DUT captures
 #   a post-trigger BRAM window and then drains the ring through AXI.
+
+import itertools
 
 import cocotb
 import pytest
@@ -120,24 +127,27 @@ class TB:
                 cocotb.start_soon(self._monitor_ar()),
             )
 
-    def start_ramp(self, trigger_index=None):
-        self._ramp_task = cocotb.start_soon(self._drive_ramp(trigger_index))
+    def start_ramp(self, trigger_index=None, num_samples=None):
+        self._ramp_task = cocotb.start_soon(self._drive_ramp(trigger_index, num_samples))
 
-    async def _drive_ramp(self, trigger_index):
-        """Lifetime agent: free-running sample ramp owned by the bench.
+    async def _drive_ramp(self, trigger_index, num_samples):
+        """Lifetime agent: sample ramp owned by the bench.
 
         Keeps dataValid asserted continuously, matching the native VHDL
         testbed, and pulses extTrig together with sample ``trigger_index``.
-        cocotb cancels the task when the test ends.
+        With ``num_samples`` set, dataValid drops after that many samples and
+        stays low. cocotb cancels the task when the test ends.
         """
         self.dut.dataValid.value = 1
         sample = 0
-        while True:
+        while num_samples is None or sample < num_samples:
             self.dut.dataValue.value = sample
             self.dut.extTrig.value = int(sample == trigger_index)
             self.samples_driven = sample + 1
             sample += 1
             await self.cycle(1)
+        self.dut.dataValid.value = 0
+        self.dut.extTrig.value = 0
 
     async def wait_for_samples(self, count):
         # Bounded wait: the ramp advances one sample per clock.
@@ -256,6 +266,42 @@ async def trigger_exports_captured_window_test(dut):
     # Every write burst completed before the readout honored its AWLEN.
     for index, ((addr, awlen), beats) in enumerate(zip(tb.aw_bursts, tb.w_beats_per_burst)):
         assert beats == awlen + 1, f"burst {index} at 0x{addr:x}: AWLEN+1={awlen + 1} but {beats} W beats until WLAST"
+
+
+async def run_finite_source_capture(dut, last_beat, sink_pause=None):
+    tb = TB(dut)
+    await tb.reset()
+    tb.start_agents()
+    if sink_pause is not None:
+        tb.sink.set_pause_generator(itertools.cycle(sink_pause))
+
+    # Trigger on a burst boundary well after the ring has filled, then supply
+    # exactly one burst of samples after the trigger burst and go idle.
+    trigger_burst = 2 * tb.ring_words
+    trigger_index = trigger_burst + (tb.burst_words - 1 if last_beat else 0)
+    num_samples = trigger_burst + 2 * tb.burst_words
+    tb.start_ramp(trigger_index, num_samples)
+
+    frame = await with_timeout(tb.sink.recv(), 100, "us")
+    payload = bytes(frame.tdata)
+
+    expected_start = trigger_index - (tb.ring_words - tb.burst_words)
+    expected = [expected_start + i for i in range(tb.ring_words)]
+    words = [int.from_bytes(payload[i : i + DATA_BYTES], "little") for i in range(0, len(payload), DATA_BYTES)]
+    assert len(words) == len(expected), f"frame has {len(words)} words, expected {len(expected)}"
+    for index, (word, want) in enumerate(zip(words, expected)):
+        assert word == want, f"frame word {index}: sample {word}, expected {want}"
+    assert expected[-1] < num_samples, f"frame needs sample {expected[-1]} but only {num_samples} were driven"
+
+
+@cocotb.test()
+async def finite_source_trigger_first_beat_test(dut):
+    await run_finite_source_capture(dut, last_beat=False)
+
+
+@cocotb.test()
+async def finite_source_trigger_last_beat_test(dut):
+    await run_finite_source_capture(dut, last_beat=True, sink_pause=[1, 0, 0])
 
 
 PARAMETER_SWEEP = [

@@ -84,6 +84,10 @@ architecture rtl of AxiRingBuffer is
    constant BURST_BITSIZE_C : positive := log2(BURST_BYTES_C);
    constant MEM_BITSIZE_C   : positive := RING_BUFF_ADDR_WIDTH_G+DATA_BITSIZE_C;
 
+   -- The post-trigger BRAM holds at most one effective burst of data words, so
+   -- its address and capture counter count beats, not bytes
+   constant BRAM_ADDR_WIDTH_C : positive := maximum(BURST_BITSIZE_C-DATA_BITSIZE_C, 1);
+
    subtype AXI_BURST_RANGE_C is integer range BURST_BITSIZE_C-1 downto 0;
    subtype AXI_BUF_RANGE_C is integer range MEM_BITSIZE_C-1 downto 0;
 
@@ -157,8 +161,8 @@ architecture rtl of AxiRingBuffer is
       enableMode     : sl;
       -- BRAM signals
       bramWe         : sl;
-      bramWrCnt      : slv(BURST_BITSIZE_C-1 downto 0);
-      bramAddr       : slv(BURST_BITSIZE_C-1 downto 0);
+      bramWrCnt      : slv(BRAM_ADDR_WIDTH_C-1 downto 0);
+      bramAddr       : slv(BRAM_ADDR_WIDTH_C-1 downto 0);
       bramWrDat      : slv(8*DATA_BYTES_G-1 downto 0);
       bramLat        : slv(1 downto 0);
       -- Ring buffer controls
@@ -647,7 +651,7 @@ begin
          DOB_REG_G      => true,
          READ_LATENCY_G => 2,
          DATA_WIDTH_G   => 8*DATA_BYTES_G,
-         ADDR_WIDTH_G   => BURST_BITSIZE_C)
+         ADDR_WIDTH_G   => BRAM_ADDR_WIDTH_C)
       port map (
          -- Port A
          clka  => dataClk,
