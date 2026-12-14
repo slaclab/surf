@@ -53,7 +53,7 @@ entity AxiLiteRamSyncStatusVector is
       -- Outbound Status/control Signals (axilClk domain)
       ---------------------------------------------
       statusOut       : out slv(WIDTH_G-1 downto 0);   -- Synced data
-      cntRstIn        : in  sl                      := '0';
+      cntRstIn        : in  sl                      := not RST_POLARITY_G;
       rollOverEnIn    : in  slv(WIDTH_G-1 downto 0) := (others => '0');  -- No roll over for all counters by default
       ---------------------
       -- AXI-Lite Interface

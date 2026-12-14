@@ -21,8 +21,11 @@ use surf.AxiLitePkg.all;
 
 entity AxiLiteRamSyncStatusVectorIpIntegrator is
    generic (
+      RST_POLARITY_G : sl              := '1';  -- '1' for active HIGH reset, '0' for active LOW reset
+      COMMON_CLK_G   : boolean         := false;  -- True if wrClk and axilClk are the same clock
       IN_POLARITY_G  : slv(3 downto 0) := "1111";  -- 0 for active LOW, 1 for active HIGH (for statusIn port)
-      CNT_RST_EDGE_G : boolean         := true);  -- true if counter reset should be edge detected, else level detected
+      CNT_RST_EDGE_G : boolean         := true;  -- true if counter reset should be edge detected, else level detected
+      CNT_RST_OPEN_G : boolean         := false);  -- true leaves the DUT cntRstIn port open so its default applies
    port (
       wrClk         : in  sl;
       wrRst         : in  sl;
@@ -66,7 +69,7 @@ begin
    ---------------------------------------------------------------------------
    -- AXI-Lite shim
    ---------------------------------------------------------------------------
-   axilResetN <= not axilRst;
+   axilResetN <= not axilRst when (RST_POLARITY_G = '1') else axilRst;
 
    U_AXIL : entity surf.SlaveAxiLiteIpIntegrator
       generic map (
@@ -106,25 +109,53 @@ begin
    ---------------------------------------------------------------------------
    -- DUT
    ---------------------------------------------------------------------------
-   U_DUT : entity surf.AxiLiteRamSyncStatusVector
-      generic map (
-         COMMON_CLK_G   => true,
-         IN_POLARITY_G  => IN_POLARITY_G,
-         CNT_RST_EDGE_G => CNT_RST_EDGE_G,
-         CNT_WIDTH_G    => 8,
-         WIDTH_G        => 4)
-      port map (
-         wrClk           => wrClk,
-         wrRst           => wrRst,
-         statusIn        => statusIn,
-         statusOut       => statusOut,
-         cntRstIn        => cntRstIn,
-         rollOverEnIn    => rollOverEnIn,
-         axilClk         => axilClk,
-         axilRst         => axilRst,
-         axilReadMaster  => axilReadMaster,
-         axilReadSlave   => axilReadSlave,
-         axilWriteMaster => axilWriteMaster,
-         axilWriteSlave  => axilWriteSlave);
+   GEN_CNT_RST : if (CNT_RST_OPEN_G = false) generate
+      U_DUT : entity surf.AxiLiteRamSyncStatusVector
+         generic map (
+            RST_POLARITY_G => RST_POLARITY_G,
+            COMMON_CLK_G   => COMMON_CLK_G,
+            IN_POLARITY_G  => IN_POLARITY_G,
+            CNT_RST_EDGE_G => CNT_RST_EDGE_G,
+            CNT_WIDTH_G    => 8,
+            WIDTH_G        => 4)
+         port map (
+            wrClk           => wrClk,
+            wrRst           => wrRst,
+            statusIn        => statusIn,
+            statusOut       => statusOut,
+            cntRstIn        => cntRstIn,
+            rollOverEnIn    => rollOverEnIn,
+            axilClk         => axilClk,
+            axilRst         => axilRst,
+            axilReadMaster  => axilReadMaster,
+            axilReadSlave   => axilReadSlave,
+            axilWriteMaster => axilWriteMaster,
+            axilWriteSlave  => axilWriteSlave);
+   end generate GEN_CNT_RST;
+
+   -- Same DUT with cntRstIn left open, so the counters see the port default
+   -- instead of the wrapper input
+   GEN_CNT_RST_OPEN : if (CNT_RST_OPEN_G = true) generate
+      U_DUT : entity surf.AxiLiteRamSyncStatusVector
+         generic map (
+            RST_POLARITY_G => RST_POLARITY_G,
+            COMMON_CLK_G   => COMMON_CLK_G,
+            IN_POLARITY_G  => IN_POLARITY_G,
+            CNT_RST_EDGE_G => CNT_RST_EDGE_G,
+            CNT_WIDTH_G    => 8,
+            WIDTH_G        => 4)
+         port map (
+            wrClk           => wrClk,
+            wrRst           => wrRst,
+            statusIn        => statusIn,
+            statusOut       => statusOut,
+            rollOverEnIn    => rollOverEnIn,
+            axilClk         => axilClk,
+            axilRst         => axilRst,
+            axilReadMaster  => axilReadMaster,
+            axilReadSlave   => axilReadSlave,
+            axilWriteMaster => axilWriteMaster,
+            axilWriteSlave  => axilWriteSlave);
+   end generate GEN_CNT_RST_OPEN;
 
 end architecture rtl;
