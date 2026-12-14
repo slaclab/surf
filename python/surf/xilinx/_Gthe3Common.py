@@ -436,6 +436,7 @@ class Gthe3Common(pr.Device):
             offset=0x009F << 2,
             bitSize=8,
             bitOffset=8,
+            enum = _FBDIV_ENUM,
             mode='RW',
             name='QPLL1_FBDIV_G3',
             description='QPLL1 feedback divider value for Gen3 rate'))
