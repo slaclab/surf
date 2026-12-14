@@ -46,6 +46,7 @@ class AxiRingBuffer(pr.Device):
             offset      = 0x08,
             bitSize     = 16,
             bitOffset   = 8,
+            mode        = 'RO',
             units       = 'Bytes',
             disp        = '{:d}',
         ))
