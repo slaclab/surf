@@ -468,8 +468,8 @@ begin
                v.bramAddr  := r.bramWrCnt;
                v.bramWrDat := r.dataValue;
 
-               -- Check for last write
-               if (v.bramWrCnt = 0) then
+               -- A one-beat burst ends at count zero, before the one-bit counter wraps.
+               if (r.bramWrCnt = (BURST_BYTES_C/DATA_BYTES_G)-1) then
                   -- Next state
                   v.state := RD_AXI_ADDR_S;
                end if;

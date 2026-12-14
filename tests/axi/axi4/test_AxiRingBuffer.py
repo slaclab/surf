@@ -9,11 +9,12 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Two common-clock cases on the 32-bit IP Integrator wrapper. The
+# - Sweep: Three common-clock cases on the 32-bit IP Integrator wrapper. The
 #   legacy case keeps a 1024-word ring with 256-byte (64-beat) bursts. The
 #   second case configures 2048-byte (512-beat) bursts on a 512-word ring,
 #   more than the 256 beats an AXI4 AWLEN/ARLEN field can describe, so the DUT
 #   must clamp the burst to 1024 bytes (256 beats) on both AXI channels.
+#   The 32-word ring uses one-beat bursts to check the minimum capture length.
 # - Stimulus: Drive a sample ramp with dataValid held high. The burst
 #   scenario only streams writes; the capture scenario also pulses the
 #   external trigger after the ring has been primed and lets the DUT fetch the
@@ -217,7 +218,8 @@ async def write_bursts_match_awlen_test(dut):
     # Stream a little more than two rings of samples without triggering so the
     # write engine wraps the ring at least once.
     tb.start_ramp()
-    await tb.wait_for_samples(2 * tb.ring_words + tb.burst_words // 2)
+    # Allow the registered write path to drain even for a single-beat burst.
+    await tb.wait_for_samples(2 * tb.ring_words + max(4, tb.burst_words // 2))
 
     # Only compare bursts whose WLAST has already been observed.
     completed = len(tb.w_beats_per_burst)
@@ -307,6 +309,7 @@ async def finite_source_trigger_last_beat_test(dut):
 PARAMETER_SWEEP = [
     parameter_case("triggered_capture_window", RING_BUFF_ADDR_WIDTH_G="10", BURST_BYTES_G="256"),
     parameter_case("burst_over_256_beats", RING_BUFF_ADDR_WIDTH_G="9", BURST_BYTES_G="2048"),
+    parameter_case("single_beat", RING_BUFF_ADDR_WIDTH_G="5", BURST_BYTES_G="4"),
 ]
 
 
