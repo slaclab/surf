@@ -324,6 +324,7 @@ jobs:
               tests/devices/micron/test_Tse2004av.py \
               tests/devices/silabs/test_Si570.py \
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
+              tests/axi/axi_lite/test_AxiLiteRingBufferRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
               tests/xilinx/eyescan
 

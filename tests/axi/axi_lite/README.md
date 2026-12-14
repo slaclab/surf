@@ -85,3 +85,15 @@ thread serving later accesses. It needs Rogue but no simulator:
 ```bash
 PYTHONPATH="$PWD/python" python -m pytest -q -n 0 tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py
 ```
+
+## `AxiLiteRingBuffer` (PyRogue)
+
+`test_AxiLiteRingBufferRogue.py` drives the PyRogue `AxiLiteRingBuffer.Dump`
+command with real Rogue reads against a simulated control word and sample
+window. It checks that `Dump` prints every `BufferLength` sample oldest first,
+that a nonzero argument limits the dump, and that a `BufferLength` beyond the
+mapped sample words is bounded with a warning. It needs Rogue but no simulator:
+
+```bash
+PYTHONPATH="$PWD/python" python -m pytest -q -n 0 tests/axi/axi_lite/test_AxiLiteRingBufferRogue.py
+```
