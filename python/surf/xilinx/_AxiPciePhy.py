@@ -331,8 +331,8 @@ class AxiPciePhy(pr.Device):
 
                 # Set the link speed and width capabilities
                 self.LnkCapSpeed.set( int((linkCap >> 0) & 0xF) )
-                self.LnkCapWidth.set( int((linkCap >> 4) & 0xFF) )
+                self.LnkCapWidth.set( int((linkCap >> 4) & 0x3F) )
 
                 # Set the link speed and width status
                 self.LnkStaSpeed.set( int((linkStatus >> 0) & 0xF) )
-                self.LnkStaWidth.set( int((linkStatus >> 4) & 0xFF) )
+                self.LnkStaWidth.set( int((linkStatus >> 4) & 0x3F) )

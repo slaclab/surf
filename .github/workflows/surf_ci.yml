@@ -327,7 +327,8 @@ jobs:
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
               tests/ethernet/LldpEngine/test_LldpEngineRogue.py \
-              tests/xilinx/eyescan
+              tests/xilinx/eyescan \
+              tests/xilinx/general/test_AxiPciePhy.py
 
       - name: Code Coverage
         if: steps.mode.outputs.value == 'full'
