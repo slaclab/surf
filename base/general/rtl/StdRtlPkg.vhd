@@ -778,7 +778,9 @@ package body StdRtlPkg is
       if number <= base then
          return 1;
       else
-         return logB(base, number/base) + 1;
+         -- Round the quotient up so a dropped remainder cannot under-report the ceiling.
+         -- wordCount divides before rounding, so number near integer'high cannot overflow.
+         return logB(base, wordCount(number, base)) + 1;
       end if;
    end function logB;
 
