@@ -118,7 +118,9 @@ begin
             RST_POLARITY_G => RST_POLARITY_G,
             OUT_POLARITY_G => '1',
             RST_ASYNC_G    => RST_ASYNC_G,
-            BYPASS_SYNC_G  => COMMON_CLK_G)
+            STAGES_G       => 2,
+            BYPASS_SYNC_G  => COMMON_CLK_G,
+            INIT_G         => (1 downto 0 => not RST_POLARITY_G))  -- stages reset to the inactive cntRst level
          port map (
             clk     => wrClk,
             rst     => wrRst,
