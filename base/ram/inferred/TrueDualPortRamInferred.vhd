@@ -131,7 +131,9 @@ begin
          if (RST_ASYNC_G and rsta = RST_POLARITY_G and DOA_REG_G = false) then
             doutAInt <= INIT_C after TPD_G;
          elsif (rising_edge(clka)) then
-            if (ena = '1' and weaByte = 0 and wea = '0') then
+            -- Gate the read on the effective byte enables so an unconnected
+            -- weaByte cannot block reads when BYTE_WR_EN_G = false
+            if (ena = '1' and weaByteInt = 0 and wea = '0') then
                doutAInt <= mem(conv_integer(addra)) after TPD_G;
             end if;
             if (RST_ASYNC_G = false and rsta = RST_POLARITY_G and DOA_REG_G = false) then
@@ -160,7 +162,9 @@ begin
          if (RST_ASYNC_G and rstb = RST_POLARITY_G and DOB_REG_G = false) then
             doutBInt <= INIT_C after TPD_G;
          elsif (rising_edge(clkb)) then
-            if (enb = '1' and webByte = 0 and web = '0') then
+            -- Gate the read on the effective byte enables so an unconnected
+            -- webByte cannot block reads when BYTE_WR_EN_G = false
+            if (enb = '1' and webByteInt = 0 and web = '0') then
                doutBInt <= mem(conv_integer(addrb)) after TPD_G;
             end if;
             if (RST_ASYNC_G = false and rstb = RST_POLARITY_G and DOB_REG_G = false) then

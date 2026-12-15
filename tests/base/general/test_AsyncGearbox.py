@@ -10,18 +10,27 @@
 
 # Test methodology:
 # - Sweep: Sweep a slave-faster up-convert case and a master-faster
-#   down-convert case so both clock-ratio directions are covered.
+#   down-convert case so both clock-ratio directions are covered, and repeat
+#   the slave-faster case with an active-low reset so the internal async FIFO
+#   reset is checked for both reset polarities and both FIFO placements.
 # - Stimulus: Stream ordered words across independent source and sink clocks
-#   while the gearbox packs and unpacks them into a different beat width.
+#   while the gearbox packs and unpacks them into a different beat width. One
+#   scenario stalls the sink so words accumulate inside the internal async
+#   FIFO, then asserts only masterRst while slaveRst stays released.
 # - Checks: The received payload must reconstruct the original ordered data in
-#   both ratio directions, and reset must discard any partial assembly state.
+#   both ratio directions, a dual-domain reset must discard any partial
+#   assembly state, and a masterRst-only reset must leave the sink idle so no
+#   pre-reset word is delivered afterward and the next stream decodes cleanly.
+#   The slave-faster cases place the async FIFO at the output, so they are the
+#   ones that prove the FIFO itself is flushed rather than drained.
 # - Timing: The test checks beat assembly and release across unrelated clocks,
 #   including the exact point at which enough source bits have accumulated to
-#   emit a sink word.
+#   emit a sink word, and it samples the sink for a bounded number of cycles
+#   after a single-domain reset release before restarting the stream.
 
 import os
 from collections import deque
-from math import ceil
+from math import ceil, lcm
 
 import cocotb
 import pytest
@@ -119,6 +128,36 @@ class TB:
             await RisingEdge(self.dut.slaveClk)
             await RisingEdge(self.dut.masterClk)
 
+    async def master_only_reset(self) -> None:
+        # Assert only the master-domain reset while slaveRst stays released.
+        # The internal async FIFO must still reset because one of its two
+        # domain resets is active, whatever the configured polarity.
+        self.dut.masterRst.value = self.reset_active_value()
+        if self.async_reset:
+            await Timer(2, unit="ns")
+        for _ in range(6):
+            await RisingEdge(self.dut.slaveClk)
+            await RisingEdge(self.dut.masterClk)
+        self.dut.masterRst.value = self.reset_inactive_value()
+        for _ in range(6):
+            await RisingEdge(self.dut.slaveClk)
+            await RisingEdge(self.dut.masterClk)
+
+    async def collect_outputs(self, cycles: int) -> list[int]:
+        # Accept output for a fixed number of masterClk cycles and return every
+        # word the DUT handed over, so a caller can prove that nothing arrives.
+        # Sample during the low phase, after masterReady is raised, so the word
+        # recorded is the one the upcoming masterClk edge accepts.
+        observed: list[int] = []
+        for _ in range(cycles):
+            await FallingEdge(self.dut.masterClk)
+            self.dut.masterReady.value = 1
+            await self.settle()
+            if int(self.dut.masterValid.value) == 1:
+                observed.append(int(self.dut.masterData.value))
+            await RisingEdge(self.dut.masterClk)
+        return observed
+
     async def produce(self, words: list[int]) -> None:
         index = 0
         while index < len(words):
@@ -215,6 +254,47 @@ async def reset_behavior_test(dut):
         assert int(dut.masterValid.value) == 0
 
 
+@cocotb.test()
+async def master_only_reset_flush_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # Stall the sink and stream whole output groups so the gearbox finishes on
+    # a word boundary and the packed words accumulate inside the async FIFO.
+    mask = (1 << tb.slave_width) - 1
+    words_per_group = lcm(tb.slave_width, tb.master_width) // tb.slave_width
+    stale_words = [(0x5 + index) & mask for index in range(6 * words_per_group)]
+    tb.dut.masterReady.value = 0
+    await tb.produce(stale_words)
+    for _ in range(8):
+        await RisingEdge(dut.slaveClk)
+        await RisingEdge(dut.masterClk)
+    await tb.settle()
+    assert int(dut.masterValid.value) == 1, "Expected queued data before the masterRst-only reset"
+
+    # Reset only the master domain. Everything queued before the reset must be
+    # discarded, so the released sink has to stay idle.
+    await tb.master_only_reset()
+    stale = await tb.collect_outputs(32)
+    assert stale == [], f"Stale pre-reset words {stale} delivered after a masterRst-only reset"
+
+    # A fresh stream must decode cleanly with no leftover alignment state.
+    words = [(index + 1) & mask for index in range(2 * words_per_group)]
+    expected = _expected_outputs(
+        words,
+        slave_width=tb.slave_width,
+        master_width=tb.master_width,
+        slave_reverse=tb.slave_reverse,
+        master_reverse=tb.master_reverse,
+    )
+
+    producer = cocotb.start_soon(tb.produce(words))
+    observed = await tb.consume(len(expected))
+    await producer
+
+    assert observed == expected
+
+
 PARAMETER_SWEEP = [
     parameter_case(
         "slave_faster_upconvert",
@@ -237,6 +317,17 @@ PARAMETER_SWEEP = [
         MASTER_REVERSE="false",
         SLAVE_CLK_PERIOD_NS="11",
         MASTER_CLK_PERIOD_NS="5",
+    ),
+    parameter_case(
+        "slave_faster_upconvert_active_low",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'0'",
+        SLAVE_WIDTH_G="4",
+        MASTER_WIDTH_G="8",
+        SLAVE_REVERSE="false",
+        MASTER_REVERSE="false",
+        SLAVE_CLK_PERIOD_NS="5",
+        MASTER_CLK_PERIOD_NS="11",
     ),
 ]
 

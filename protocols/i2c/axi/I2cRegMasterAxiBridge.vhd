@@ -26,8 +26,10 @@ use surf.I2cPkg.all;
 entity I2cRegMasterAxiBridge is
 
    generic (
-      TPD_G        : time               := 1 ns;
-      DEVICE_MAP_G : I2cAxiLiteDevArray := I2C_AXIL_DEV_ARRAY_DEFAULT_C);
+      TPD_G          : time                                        := 1 ns;
+      DEVICE_MAP_G   : I2cAxiLiteDevArray                          := I2C_AXIL_DEV_ARRAY_DEFAULT_C;
+      REG_TABLE_EN_G : BooleanArray(DEVICE_MAP_G'range)            := (others => false);
+      REG_TABLE_G    : I2cAxiLiteRegTableArray(DEVICE_MAP_G'range) := (others => (others => I2C_AXIL_REG_DISABLED_C)));
    port (
       axiClk : in sl;
       axiRst : in sl;
@@ -91,6 +93,19 @@ architecture rtl of I2cRegMasterAxiBridge is
 
 begin
 
+   GEN_TABLE_CHECK : for i in DEVICE_MAP_G'range generate
+      assert not REG_TABLE_EN_G(i) or
+         (DEVICE_MAP_G(i).addrSize = 8 and DEVICE_MAP_G(i).dataSize = 32)
+         report "I2C register tables require an 8-bit address and 32-bit data map"
+         severity failure;
+      GEN_COMMAND_CHECK : for j in 0 to 255 generate
+         assert not REG_TABLE_EN_G(i) or not REG_TABLE_G(i)(j).sendByte or
+            (not REG_TABLE_G(i)(j).readEnable and REG_TABLE_G(i)(j).dataBytes = 1)
+            report "I2C send-byte entries must be write-only and one byte"
+            severity failure;
+      end generate GEN_COMMAND_CHECK;
+   end generate GEN_TABLE_CHECK;
+
    -------------------------------------------------------------------------------------------------
    -- Main Comb Process
    -------------------------------------------------------------------------------------------------
@@ -99,6 +114,11 @@ begin
       variable devInt    : integer;
       variable axiStatus : AxiLiteStatusType;
       variable axiResp   : slv(1 downto 0);
+      variable address   : slv(31 downto 0);
+      variable writeOp   : boolean;
+      variable accessOk  : boolean;
+      variable regIndex  : natural;
+      variable entry     : I2cAxiLiteRegType;
 
       impure function setI2cRegMaster (i : integer; readN : boolean) return I2cRegMasterInType is
          variable ret : I2cRegMasterInType := I2C_REG_MASTER_IN_INIT_C;
@@ -127,28 +147,58 @@ begin
 
       axiSlaveWaitTxn(axiWriteMaster, axiReadMaster, v.axiWriteSlave, v.axiReadSlave, axiStatus);
 
-      if (axiStatus.writeEnable = '1') then
-
-         -- I2C Address Space
-         -- Decode i2c device address and send command to I2cRegMaster
-         devInt := conv_integer(axiWriteMaster.awaddr(I2C_DEV_AXI_ADDR_RANGE_C));
-
-         v.i2cRegMasterIn        := setI2cRegMaster(devInt, WRITE_C);
-         v.i2cRegMasterIn.regOp  := '1';  -- Write
-         v.i2cRegMasterIn.regReq := '1';
-         v.i2cSelectOut(devInt)  := '1';
-
-      elsif (axiStatus.readEnable = '1') then
-         -- I2C Address Space
-         -- Decode i2c device address and send command to I2cRegMaster
-         devInt := conv_integer(axiReadMaster.araddr(I2C_DEV_AXI_ADDR_RANGE_C));
-
-         -- Send transaction to I2cRegMaster
-         v.i2cRegMasterIn        := setI2cRegMaster(devInt, READ_C);
-         v.i2cRegMasterIn.regOp  := '0';  -- Read
-         v.i2cRegMasterIn.regReq := '1';
-         v.i2cSelectOut(devInt)  := '1';
-
+      -- Serialize reads and writes onto the single register master. AXI ready
+      -- is asserted only at completion; an unselected request remains pending.
+      if r.i2cRegMasterIn.regReq = '0' and i2cRegMasterOut.regAck = '0' then
+         if axiStatus.writeEnable = '1' or axiStatus.readEnable = '1' then
+            writeOp := axiStatus.writeEnable = '1';
+            address := axiReadMaster.araddr;
+            if writeOp then
+               address := axiWriteMaster.awaddr;
+            end if;
+            devInt := conv_integer(address(I2C_DEV_AXI_ADDR_RANGE_C));
+            if DEVICE_MAP_LENGTH_C = 1 then
+               -- Above the register span, address bits belong to the parent
+               -- crossbar base; a single device needs no selection bits.
+               devInt := DEVICE_MAP_G'low;
+            end if;
+            accessOk := devInt >= DEVICE_MAP_G'low and devInt <= DEVICE_MAP_G'high;
+            axiResp  := AXI_RESP_DECERR_C;
+            if accessOk then
+               v.i2cRegMasterIn := setI2cRegMaster(devInt, writeOp);
+               if REG_TABLE_EN_G(devInt) then
+                  regIndex := conv_integer(address(9 downto 2));
+                  entry    := REG_TABLE_G(devInt)(regIndex);
+                  accessOk := address(1 downto 0) = "00" and
+                              ((writeOp and entry.writeEnable) or (not writeOp and entry.readEnable));
+                  v.i2cRegMasterIn.regDataSize := toSlv(entry.dataBytes-1, 2);
+                  if writeOp then
+                     -- No read-modify-write on the physical I2C device. Require
+                     -- all meaningful payload bytes; upper AXI lanes are ignored.
+                     for byte in 0 to 3 loop
+                        if byte < entry.dataBytes and axiWriteMaster.wstrb(byte) = '0' then
+                           accessOk := false;
+                           axiResp  := AXI_RESP_SLVERR_C;
+                        end if;
+                     end loop;
+                     if entry.sendByte then
+                        v.i2cRegMasterIn.regAddrSkip := '1';
+                        v.i2cRegMasterIn.regWrData   := x"000000" & address(9 downto 2);
+                     end if;
+                  end if;
+               end if;
+            end if;
+            if accessOk then
+               v.i2cRegMasterIn.regOp  := toSl(writeOp);
+               v.i2cRegMasterIn.regReq := '1';
+               v.i2cSelectOut(devInt)  := '1';
+            elsif writeOp then
+               axiSlaveWriteResponse(v.axiWriteSlave, axiResp);
+            else
+               v.axiReadSlave.rdata := (others => '0');
+               axiSlaveReadResponse(v.axiReadSlave, axiResp);
+            end if;
+         end if;
       end if;
 
       if (i2cRegMasterOut.regAck = '1' and r.i2cRegMasterIn.regReq = '1') then
@@ -158,7 +208,15 @@ begin
          if (r.i2cRegMasterIn.regOp = '1') then
             axiSlaveWriteResponse(v.axiWriteSlave, axiResp);
          else
-            v.axiReadSlave.rdata := i2cRegMasterOut.regRdData;
+            -- The register master retains unread bytes from its previous value. Clear
+            -- unused lanes when a short read follows a longer transaction.
+            v.axiReadSlave.rdata := (others => '0');
+            for byte in 0 to 3 loop
+               if byte <= conv_integer(r.i2cRegMasterIn.regDataSize) then
+                  v.axiReadSlave.rdata(8*byte+7 downto 8*byte) :=
+                     i2cRegMasterOut.regRdData(8*byte+7 downto 8*byte);
+               end if;
+            end loop;
             if (i2cRegMasterOut.regFail = '1') then
                v.axiReadSlave.rdata := X"000000" & i2cRegMasterOut.regFailCode;
             end if;

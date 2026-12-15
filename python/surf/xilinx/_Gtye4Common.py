@@ -94,7 +94,7 @@ class Gtye4Common(pr.Device):
         self.add(pr.RemoteVariable(
             offset=0x0014 << 2,
             bitSize=8,
-            enum = __FBDIV_ENUM,
+            enum = _FBDIV_ENUM,
             mode='RW',
             name='QPLL0_FBDIV',
             description='QPLL0 feedback divider value'))
@@ -117,7 +117,7 @@ class Gtye4Common(pr.Device):
             offset=0x0018 << 2,
             bitSize=5,
             bitOffset=7,
-            enum = __REFCLK_DIV_ENUM,
+            enum = _REFCLK_DIV_ENUM,
             mode='RW',
             name='QPLL0_REFCLK_DIV',
             description='QPLL0 reference clock input divider'))
@@ -171,18 +171,19 @@ class Gtye4Common(pr.Device):
             name='QPLL0_LOCK_CFG_G3',
             description='QPLL0 lock detector configuration for Gen3 rate'))
 
+        # UG578 (v1.3.1) lists RSVD_ATTR0 at both 000Bh and 001Eh; suffix the second with its address
         self.add(pr.RemoteVariable(
             offset=0x001E << 2,
             bitSize=16,
             mode='RW',
-            name='RSVD_ATTR0',
+            name='RSVD_ATTR0_001E',
             description='Reserved attribute register (offset 0x001E)'))
 
         self.add(pr.RemoteVariable(
             offset=0x001F << 2,
             bitSize=8,
             bitOffset=8,
-            enum = __FBDIV_ENUM,
+            enum = _FBDIV_ENUM,
             mode='RW',
             name='QPLL0_FBDIV_G3',
             description='QPLL0 feedback divider value for Gen3 rate'))
@@ -430,7 +431,7 @@ class Gtye4Common(pr.Device):
         self.add(pr.RemoteVariable(
             offset=0x0094 << 2,
             bitSize=8,
-            enum = __FBDIV_ENUM,
+            enum = _FBDIV_ENUM,
             mode='RW',
             name='QPLL1_FBDIV_G',
             description='QPLL1 feedback divider value'))
@@ -453,7 +454,7 @@ class Gtye4Common(pr.Device):
             offset=0x0098 << 2,
             bitSize=5,
             bitOffset=7,
-            enum = __REFCLK_DIV_ENUM,
+            enum = _REFCLK_DIV_ENUM,
             mode='RW',
             name='QPLL1_REFCLK_DIV',
             description='QPLL1 reference clock input divider'))
@@ -536,7 +537,7 @@ class Gtye4Common(pr.Device):
             bitOffset=8,
             mode='RW',
             name='QPLL1_FBDIV_G3',
-            enum = __FBDIV_ENUM,
+            enum = _FBDIV_ENUM,
             description='QPLL1 feedback divider value for Gen3 rate'))
 
         self.add(pr.RemoteVariable(
@@ -616,7 +617,7 @@ class Gtye4Common(pr.Device):
             name='QPLL1_CFG4',
             description='QPLL1 configuration register 4'))
 
-__REFCLK_DIV_ENUM = {
+_REFCLK_DIV_ENUM = {
     0 : '2',
     1 : '3',
     2 : '4',
@@ -630,7 +631,7 @@ __REFCLK_DIV_ENUM = {
     16 : '1',
 }
 
-__FBDIV_ENUM = {
+_FBDIV_ENUM = {
     14 : '16',
     15 : '17',
     16 : '18',
