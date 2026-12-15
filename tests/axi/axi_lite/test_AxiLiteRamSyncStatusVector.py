@@ -14,23 +14,31 @@
 #   bits active-low, and with CNT_RST_EDGE_G cleared for a level-sensitive
 #   counter reset. A fourth lockstep case uses an active-low reset with the
 #   DUT `cntRstIn` port left open, and a fifth runs the wrapper's default
-#   COMMON_CLK_G=false on unrelated 7 ns and 11 ns clocks.
+#   COMMON_CLK_G=false on unrelated 7 ns and 11 ns clocks. A sixth combines
+#   those unrelated clocks with an active-low reset and a level-sensitive
+#   counter reset, which puts the counter-reset synchronizer in the path.
 # - Stimulus: Drive selected `statusIn` bits to their configured active level
 #   and back to idle, assert `wrRst` on its own, and hold `cntRstIn` while
 #   pulsing a status bit; sample `statusOut` and the low counter bytes through
-#   the flattened AXI-Lite port. The unrelated-clock case also changes
-#   `statusIn` between `axilClk` edges.
+#   the flattened AXI-Lite port. The unrelated-clock cases also change
+#   `statusIn` between `axilClk` edges. Every case also releases `wrRst` and
+#   moves one status bit to its active level on each of the next four `wrClk`
+#   edges.
 # - Checks: The synchronized status vector must mirror the live input level,
 #   each counter must count only the transition into its configured active
 #   level, `wrRst` must clear the counters, and a held `cntRstIn` must keep
 #   them at zero in level mode but clear them only once in edge mode. With
 #   `cntRstIn` open the counters must still count, which requires the port to
 #   default to the inactive reset level. With unrelated clocks `statusOut`
-#   must not move before the next `axilClk` edge.
+#   must not move before the next `axilClk` edge. Each of the four events that
+#   directly follow the `wrRst` release must count once, which requires the
+#   counter-reset synchronizer to come out of `wrRst` at the inactive level.
 # - Timing: The bench waits after each stimulus change so the synchronizer,
 #   one-shot and RAM writer can settle through the DUT itself before the
 #   AXI-Lite reads: several shared clock cycles in lockstep, and a longer
-#   window with unrelated clocks to cover the counter FIFO crossing.
+#   window with unrelated clocks to cover the counter FIFO crossing. The
+#   post-reset events are aligned to `wrClk` so each one lands on a known edge
+#   after the release.
 
 import os
 
@@ -107,6 +115,10 @@ class TB:
     async def cycle(self, count=1):
         for _ in range(count):
             await sample_after_tpd(self.dut.axilClk)
+
+    async def wr_cycle(self, count=1):
+        for _ in range(count):
+            await sample_after_tpd(self.dut.wrClk)
 
     async def settle(self):
         await self.cycle(self.settle_cycles)
@@ -217,6 +229,36 @@ async def wr_reset_clears_counters_test(dut):
     assert await tb.read_counts() == [0] * STATUS_WIDTH
 
 
+@cocotb.test()
+async def first_events_after_wr_reset_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+    tb.start_agents()
+
+    # Assert wrRst on its own, aligned to wrClk, while the AXI-Lite side keeps
+    # running.
+    await tb.wr_cycle(1)
+    dut.wrRst.value = tb.rst_active
+    await tb.wr_cycle(4)
+
+    # Release wrRst and move a different bit to its active level ahead of each
+    # of the next four wrClk edges, so the very first edges out of reset each
+    # carry one event.
+    dut.wrRst.value = tb.rst_inactive
+    for index in range(STATUS_WIDTH):
+        dut.statusIn.value = tb.active_status(1 << index)
+        await tb.wr_cycle(1)
+    dut.statusIn.value = tb.idle_status
+    await tb.settle()
+
+    # cntRstIn was never asserted, so all four events must be counted. A
+    # counter-reset synchronizer that comes out of wrRst at the asserted level
+    # keeps clearing the counters until the inactive level has propagated,
+    # which drops the earliest events.
+    counts = await tb.read_counts()
+    assert counts == [1] * STATUS_WIDTH, counts
+
+
 # Inapplicable when the wrapper leaves the DUT cntRstIn port open.
 @cocotb.test(skip=env_flag("CNT_RST_OPEN_G", default=False))
 async def counter_reset_mode_test(dut):
@@ -283,6 +325,12 @@ PARAMETER_SWEEP = [
         CNT_RST_OPEN_G="true",
     ),
     parameter_case("async_clocks", COMMON_CLK_G="false"),
+    parameter_case(
+        "async_active_low_level_cnt_rst",
+        COMMON_CLK_G="false",
+        RST_POLARITY_G="'0'",
+        CNT_RST_EDGE_G="false",
+    ),
 ]
 
 
