@@ -31,6 +31,7 @@ from typing import Any, Callable
 
 import click
 import pyrogue as pr
+import rogue
 
 from surf.xilinx.eyescan._EyeScanEngine import (
     EyeScanEngine,
@@ -1144,6 +1145,10 @@ class EyeScan(pr.Process):
                               targetBer=params['targetBer'], **grid, **common)
 
     def _process(self) -> None:
+        # Process.setStep() and setProgress() added in rogue v6.9.0. Checked here rather than in __init__ so the
+        # transceiver channels that embed EyeScan still construct, and the synchronous API still runs, on older rogue
+        rogue.Version.minVersion('6.9.0')
+
         # The generic process steps, with the Done message replaced by the outcome of the scan. The scan lock is
         # held from the first write to the last: a synchronous caller is refused until Message, Progress, Status
         # and ResultFile all describe the result of this run, so an older run never publishes over a newer one.

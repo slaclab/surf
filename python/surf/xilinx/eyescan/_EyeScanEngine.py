@@ -154,6 +154,18 @@ _LATE_DROP = ('a link drop shorter than one point passes between two ready reads
               'after it may read closed by the sampler alone; the scan reports what it measured')
 
 
+def _inStep(errors: int, samples: int) -> bool:
+    """True when an eye-centre run left its error counter short of full and ended with a full sample counter."""
+    return errors < _RUN_ERRORS and samples >= _RUN_SAMPLES
+
+
+def _clkPhaseText(trials: list) -> str:
+    """Text of the forced eye-scan 4T clock phase runs of one activation attempt."""
+    runs = ', '.join(f"ES_CLK_PHASE_SEL={t['esClkPhaseSel']}: {t['errors']} errors in {t['samples']} samples"
+                     for t in trials)
+    return f'forcing the eye-scan 4T clock phase did not bring it in step ({runs})'
+
+
 class ScanControl:
     """Abort flag, optional external abort source and progress callback.
 
@@ -615,6 +627,11 @@ class EyeScanEngine:
         except EyeScanError:
             pass
 
+        usePcs = esSel = None
+        if port.hasClkPhase():
+            usePcs = port.read('usePcsClkPhaseSel')
+            esSel = port.read('esClkPhaseSel')
+
         return LaneState(
             family            = port.family.name,
             eyeScanEn         = port.read('eyeScanEn'),
@@ -630,6 +647,8 @@ class EyeScanEngine:
             rxOutDiv          = rxOutDiv,
             horzHalfRange     = horzHalfRange,
             rxResetHook       = self.hook.description if self.hook is not None else 'none',
+            usePcsClkPhaseSel = usePcs,
+            esClkPhaseSel     = esSel,
         )
 
     def _waitIdle(self) -> None:
@@ -779,7 +798,13 @@ class EyeScanEngine:
 
         Sets both enables, calls the RX reset hook unless the policy is
         ``Never``, and proves the sampler alive: a RUN must reach END with a non-zero
-        sample count inside ``probeWindow``. The probe at the eye centre must also
+        sample count inside ``probeWindow``. On a family with the eye-scan 4T clock
+        phase bits (``EyeScanFamily.hasClkPhase``, the UltraScale+ GTH) the phase
+        is then forced through DRP and the ES_CLK_PHASE_SEL value whose eye-centre
+        run is in step is kept (``ActivationResult.clkPhaseSel``), which realigns
+        an out-of-step sampler without a reset, under ``Never`` too; when neither
+        value is in step the two bits are written back as found. The probe at the
+        eye centre must also
         leave its error counter short of full and end with a full sample counter;
         a full error counter, or a run that ended with fewer samples, means the
         sampler is out of step with the data (or the receiver delivers none), and
@@ -818,8 +843,8 @@ class EyeScanEngine:
 
         Notes
         -----
-        This changes ES_CONTROL, both enables, the masks and the scan position
-        and restores none of them. Setting the enables on a running GTYE4 lane
+        This changes ES_CONTROL, both enables, the masks, the scan position and,
+        on a family with them, the clock phase bits, and restores none of them. Setting the enables on a running GTYE4 lane
         drops the link once, so a retry with re-armed enables costs a link drop
         beyond its reset. Call it inside a guarded scan (``probe``,
         ``point``, ``bathtub`` and ``softCold`` run it under ``_guarded``), or
@@ -890,27 +915,42 @@ class EyeScanEngine:
             fail(f'ES_EYE_SCAN_EN reads {res.eyeScanEnReadback} and ES_ERRDET_EN reads '
                  f'{res.errDetEnReadback} after being set; {note}')
 
+        phaseBits = port.hasClkPhase()
         while True:
             self._prepareProbe(width)
             status, samples, errors = self._runProbe(probeWindow)
+            trials = []
+            if phaseBits and status == STATUS_END and samples:
+                # UltraScale+ GTH: the eye-scan 4T clock has two phases two UI apart and the deserializer
+                # phase detector picks one when the sampler starts, so a lane can come up with its offset
+                # samples two bits from the data (a full error counter at the centre) and the detector may
+                # switch inside a scan (UG576 Table 4-20). The remedy there is to force the phase through
+                # DRP, two writes and no reset: every activation of such a lane forces it, which realigns
+                # an out-of-step lane under every policy, Never included
+                status, samples, errors, trials = self._forceClkPhase(res, probeWindow)
             res.statusAfter = status
             res.sampleCount = samples
             if status != STATUS_END or samples == 0:
                 seen = ('END with es_sample_count 0' if status == STATUS_END
                         else f'es_control_status stayed {decodeControlStatus(status)} (0x{status:X})')
+                # A receiver without a serial input looks the same: on ZCU102 GTHE4 lanes with no signal the run
+                # stayed in COUNT on one lane and ended with no samples on the others
                 fail(f'eye-scan sampler not active: {seen} for {probeWindow:g} s with RUN set; '
-                     f'ES_EYE_SCAN_EN={res.eyeScanEnReadback} ES_ERRDET_EN={res.errDetEnReadback}; {note}')
+                     f'ES_EYE_SCAN_EN={res.eyeScanEnReadback} ES_ERRDET_EN={res.errDetEnReadback}; {note}; '
+                     f'a lane with no serial input (no CDR lock) shows the same')
             # The eye centre of a working link is clean and its run ends with a full sample counter. A full
             # error counter there means the offset samples do not follow the data samples (the sampler is
             # out of step), which a retry can realign; a run that ended short of a full sample counter
             # was cut short by something else and is treated the same way
-            if errors < _RUN_ERRORS and samples >= _RUN_SAMPLES:
+            if _inStep(errors, samples):
                 break
             if errors >= _RUN_ERRORS:
                 seen = f'the eye-centre error counter is full ({errors} errors in {samples} samples): {_TWO_CAUSES}'
             else:
                 seen = (f'the eye-centre run ended at {samples} of {_RUN_SAMPLES} samples ({errors} errors): '
                         f'{_TWO_CAUSES}')
+            if trials:
+                seen = f'{seen}; {_clkPhaseText(trials)}'
             if policy is ResetPolicy.Never:
                 res.syncWarning = (f'{seen}; policy Never does not reset the RX to realign it, so the scan '
                                    f'continues and reports what it measures')
@@ -928,12 +968,53 @@ class EyeScanEngine:
         ctl.check()
         res.status = ScanStatus.OK
         res.message = f'sampler active: END with {samples} samples'
+        if res.clkPhaseSel is not None:
+            res.message += f', eye-scan 4T clock phase forced (ES_CLK_PHASE_SEL={res.clkPhaseSel})'
+        elif phaseBits:
+            res.message += ', eye-scan 4T clock phase left to the phase detector (no forced phase was in step)'
         if res.resets > 1:
             res.message += f' after {res.resets} RX resets'
         if res.rearms:
             res.message += f', {res.rearms} of them after clearing and setting the enables'
         res.elapsed = time.monotonic() - start
         return res
+
+    def _forceClkPhase(self, res: ActivationResult, probeWindow: float) -> tuple[int, int, int, list]:
+        """Force the eye-scan 4T clock phase and return the eye-centre run of the phase in step.
+
+        Sets USE_PCS_CLK_PHASE_SEL and tries ES_CLK_PHASE_SEL both ways, the
+        complement of its readback first (the phase detector's pick read 0 on
+        the lanes seen so far, and the forced 1 gave the eye), with one
+        eye-centre run each at the masks and position already written. The
+        first value whose run is in step is kept in ``res.clkPhaseSel``; every
+        run is appended to ``res.clkPhaseTrials``. When neither is in step the
+        two bits are written back as they were read and the centre run is
+        repeated, so the lane is no worse off than before the call.
+
+        Returns
+        -------
+        tuple
+            ``(status, samples, errors, trials)`` of the last run, with the
+            trials of this call.
+        """
+        port, ctl = self.port, self.control
+        usePcs, sel = port.read('usePcsClkPhaseSel'), port.read('esClkPhaseSel')
+        trials = []
+        port.write('usePcsClkPhaseSel', 1)
+        for candidate in (1 - sel, sel):
+            ctl.check()
+            port.write('esClkPhaseSel', candidate)
+            status, samples, errors = self._runProbe(probeWindow)
+            trials.append(dict(esClkPhaseSel=candidate, errors=errors, samples=samples, status=status))
+            if status == STATUS_END and _inStep(errors, samples):
+                res.clkPhaseSel = candidate
+                res.clkPhaseTrials.extend(trials)
+                return status, samples, errors, trials
+        res.clkPhaseTrials.extend(trials)
+        port.write('esClkPhaseSel', sel)
+        port.write('usePcsClkPhaseSel', usePcs)
+        status, samples, errors = self._runProbe(probeWindow)
+        return status, samples, errors, trials
 
     def probe(self, policy: ResetPolicy = ResetPolicy.Auto,
               probeWindow: float = PROBE_WINDOW) -> ActivationResult:
@@ -1332,6 +1413,10 @@ class EyeScanEngine:
         of the activation (see :meth:`_edgeCheck`), because a lane that came
         back static counts no errors anywhere, and the grid may never land on
         the ends of the UI: no transitions at both ends sets the same warning.
+        On a family with the eye-scan 4T clock phase bits a centre run out of
+        step first has the phase chosen again (:meth:`_forceClkPhase`): the
+        relock behind a drop can land the data path on the other phase, as the
+        ZCU102 GTHE4 lanes showed, and the forced phase then has to follow it.
         A centre or edge run that does not reach END with samples is left to
         the scan point that follows, where it is the second drop.
 
@@ -1359,7 +1444,12 @@ class EyeScanEngine:
         activation = state.activation
         if activation is None or activation.syncWarning:
             return
-        if errors < _RUN_ERRORS and samples >= _RUN_SAMPLES:
+        trials = []
+        if not _inStep(errors, samples) and self.port.hasClkPhase():
+            status, samples, errors, trials = self._forceClkPhase(activation, state.probeWindow)
+            if status != STATUS_END or samples == 0:
+                return
+        if _inStep(errors, samples):
             # A clean centre, as after the activation: a live lane must also show its transitions at the ends
             self._edgeCheck(activation, state.probeWindow, strict=False)
             if activation.syncWarning:
@@ -1371,6 +1461,8 @@ class EyeScanEngine:
             seen = f'the eye-centre error counter is full ({errors} errors in {samples} samples)'
         else:
             seen = f'the eye-centre run ended at {samples} of {_RUN_SAMPLES} samples ({errors} errors)'
+        if trials:
+            seen = f'{seen}; {_clkPhaseText(trials)}'
         activation.syncWarning = (f'{seen} after the link returned from a drop during the scan: {_TWO_CAUSES}; '
                                   f'the scan continues and reports what it measures')
         self._noteSync(state.params, activation)
@@ -1389,7 +1481,11 @@ class EyeScanEngine:
         followed by the edge runs. A warning found here sets the sync warning
         of the activation, so the scan ends ``CLOSED`` with every point kept. A
         run that does not reach END with samples adds nothing. Nothing is
-        checked when the activation already carries a warning.
+        checked when the activation already carries a warning. On a family with
+        the eye-scan 4T clock phase bits a centre run out of step has the phase
+        chosen again first: when the other phase is in step the data path
+        relocked during the scan and the points after it were measured out of
+        step, which the warning then says instead of naming the two causes.
         """
         activation = state.activation
         if activation is None or activation.syncWarning:
@@ -1398,7 +1494,17 @@ class EyeScanEngine:
         status, samples, errors = self._runProbe(state.probeWindow)
         if status != STATUS_END or samples == 0:
             return
-        if errors < _RUN_ERRORS and samples >= _RUN_SAMPLES:
+        trials = []
+        before = activation.clkPhaseSel
+        if not _inStep(errors, samples) and self.port.hasClkPhase():
+            status, samples, errors, trials = self._forceClkPhase(activation, state.probeWindow)
+            if status != STATUS_END or samples == 0:
+                return
+        if _inStep(errors, samples) and trials and activation.clkPhaseSel != before:
+            seen = (f'the eye-centre run after the last point of the scan was in step only on the other eye-scan '
+                    f'4T clock phase (ES_CLK_PHASE_SEL={activation.clkPhaseSel} now, {before} during the scan): '
+                    f'the data path relocked during the scan and the points after it were measured out of step')
+        elif _inStep(errors, samples):
             self._edgeCheck(activation, state.probeWindow, strict=False)
             if not activation.syncWarning:
                 return
@@ -1409,6 +1515,8 @@ class EyeScanEngine:
         else:
             seen = (f'the eye-centre run ended at {samples} of {_RUN_SAMPLES} samples ({errors} errors) after the '
                     f'last point of the scan: {_TWO_CAUSES}')
+        if trials and activation.clkPhaseSel == before:
+            seen = f'{seen}; {_clkPhaseText(trials)}'
         activation.syncWarning = f'{seen}; {_LATE_DROP}'
         self._noteSync(state.params, activation)
 

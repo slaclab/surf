@@ -30,7 +30,9 @@
 #   aborts the running lane of a sequential run and skips the rest, aborts
 #   every lane of a parallel run, returns 2 and restores the previous SIGINT
 #   handler and sys.stdout; a lane that starts after the Ctrl-C ends ABORTED
-#   without a write; the handler only records the stop.
+#   without a write; the handler only records the stop; an isAborted callable
+#   (a server's Stop) ends a sequential and a parallel run as the Ctrl-C does,
+#   and the run state keeps a stop it once took from the callable.
 # - Timing: countReads=1, a zero settle and a reduced floor and grid keep
 #   each run to a few seconds.
 
@@ -209,10 +211,10 @@ def test_bathtub_saves_the_result_and_reports_the_link_evidence(lanes, tmp_path,
     extra = meta['application']
     assert extra['boardType'] == 'Emulated'
     assert set(extra['countersBefore']) == {'LinkReady', 'PhyRxInitCnt', 'LinkDownCnt'}
-    assert set(extra['rawBefore']) == {'0x3C', '0x4F', '0x93', '0x97', 'Ctrl'}
+    assert set(extra['rawBefore']) == {'0x3C', '0x4F', '0x93', '0x94', '0x97', 'Ctrl'}
     out = capsys.readouterr().out
     assert 'Lane[0] bathtub status=OK' in out
-    assert 'Lane[0] raw words: 0x4F/0x93/0x97 unchanged, 0x3C unchanged except bits 9:8, Ctrl unchanged' in out
+    assert 'Lane[0] raw words: 0x4F/0x93/0x94/0x97 unchanged, 0x3C unchanged except bits 9:8, Ctrl unchanged' in out
     row = out.splitlines()[-1].split()
     assert row[:3] == ['0', 'Bathtub', 'OK']
 
@@ -456,3 +458,55 @@ def test_the_sigint_handler_only_records_the_stop(capsys):
     assert capsys.readouterr().out.count('Stop requested') == 1
     with pytest.raises(KeyboardInterrupt):
         state.onSigint(signal.SIGINT, None)
+
+
+def test_an_is_aborted_callable_stops_a_sequential_run_like_a_ctrl_c(lanes, tmp_path, capsys):
+    # A server's Stop command: no terminal and no SIGINT, the runner polls the callable instead
+    gt0, lane0, model0, _ = lanes(slowFrom=0, slowReads=10**9)
+    gt1, lane1, _, _ = lanes()
+    es.surfVersion()
+    stop = threading.Event()
+    timer = threading.Timer(1.0, stop.set)
+    timer.start()
+    try:
+        code, plan = run(['--numLane', '2', '--parallel', 'false', *BATHTUB],
+                         [target(gt0, lane0, 0), target(gt1, lane1, 1)], tmp_path, isAborted=stop.is_set)
+    finally:
+        timer.cancel()
+    assert code == 2
+    out = capsys.readouterr().out
+    assert 'Lane[1] bathtub' not in out
+    rows = [line.split() for line in out.splitlines() if line.startswith('0 ')]
+    assert rows and rows[-1][:3] == ['0', 'Bathtub', 'ABORTED']
+
+
+def test_an_is_aborted_callable_aborts_every_lane_of_a_parallel_run_and_returns_2(lanes, tmp_path, capsys):
+    made = [lanes(slowFrom=0, slowReads=10**9, seed=seed) for seed in (1, 2)]
+    es.surfVersion()
+    stdout = sys.stdout
+    stop = threading.Event()
+    timer = threading.Timer(1.0, stop.set)
+    timer.start()
+    try:
+        code, plan = run(['--numLane', '2', *BATHTUB], [target(gt, lane, n) for n, (gt, lane, _, _) in enumerate(made)],
+                         tmp_path, isAborted=stop.is_set)
+    finally:
+        timer.cancel()
+    assert code == 2
+    assert sys.stdout is stdout
+    out = capsys.readouterr().out
+    rows = [line.split() for line in out.splitlines() if line[:2] in ('0 ', '1 ')]
+    assert [row[:3] for row in rows] == [['0', 'Bathtub', 'ABORTED'], ['1', 'Bathtub', 'ABORTED']]
+    # Both partial results are saved
+    assert sorted(npzArrays(plan.folder)) == [0, 1]
+
+
+def test_the_run_state_takes_a_stop_from_the_callable_once_and_keeps_it():
+    flag = []
+    state = es._EyeScanRunner._RunState(isAborted=lambda: bool(flag))
+    assert state.aborted() is False and state.stop is False
+    flag.append(1)
+    assert state.aborted() is True and state.stop is True
+    flag.clear()
+    assert state.aborted() is True
+    assert es._EyeScanRunner._RunState().aborted() is False
