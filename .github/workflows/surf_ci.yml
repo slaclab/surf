@@ -318,6 +318,7 @@ jobs:
           SIMLINK_ROGUE_PYTHON="$(command -v python)" PYTHONPATH="$PWD/python" \
             python -m pytest "${cov[@]}" -v -n "${workers}" --dist=worksteal \
               tests/simlink/rogue \
+              tests/devices/analog_devices/test_Ad9249Legacy.py \
               tests/devices/analog_devices/test_AdcDdrCalibration.py \
               tests/devices/analog_devices/test_AdcDdrModel.py \
               tests/devices/micron/test_DdrSpd.py \

@@ -131,7 +131,15 @@ class Ad9249ReadoutGroup(pr.Device):
             bitSize=1,
             bitOffset=0,
             base=pr.UInt,
-            function=pr.RemoteCommand.touch))
+            function=self._freeze_debug))
+
+    def _freeze_debug(self, cmd: pr.RemoteCommand, arg: int) -> None:
+        """Complete each freeze or release write before returning."""
+        pr.RemoteCommand.touch(cmd, arg)
+        # Rogue 6.8.2 through 6.13 drops checkEach in RemoteCommand.set().
+        # On older APIs, check only this command, leaving bulk reads pending.
+        if not hasattr(self, 'waitBlocks'):
+            self.checkBlocks(recurse=False, variable=cmd)
 
     @staticmethod
     def setDelay(var, value, write):
@@ -154,11 +162,14 @@ class Ad9249ReadoutGroup(pr.Device):
         else:
             freeze = True
 
-        if freeze:
-            self.FreezeDebug(1)
-        super().readBlocks(recurse=recurse, variable=variable, **kwargs)
-        if freeze:
-            self.FreezeDebug(0)
+        try:
+            if freeze:
+                self.FreezeDebug(1)
+            super().readBlocks(recurse=recurse, variable=variable, **kwargs)
+        finally:
+            # A write can reach the latch even if its response fails.
+            if freeze:
+                self.FreezeDebug(0)
 
 
 class AdcTester(pr.Device):
