@@ -11,22 +11,42 @@
 
 Temperature reads explicitly sequence configuration, high byte, low byte. The
 high-byte read locks its fraction only until the next register read. Raw nodes
-are excluded from bulk operations/polling; ReadTemperatures is the coherent
-readout entry point. Configuration changes require a subsequent conversion
-before temperatures use the new range. No startup writes change thermal limits.
+are excluded from bulk operations. Temperature links share one acquisition
+sequence in readBlocks for explicit reads, ReadTemperatures and bulk reads.
+Native polling uses the Rogue pollWithReadBlocks hook to run that sequence.
+Configuration changes require a subsequent conversion before temperatures use
+the new range. No startup writes change thermal limits.
 Raw configuration aliases also remain excluded from bulk operations and
 standard NoConfig-filtered saves. Use the named configuration/limit setters
 explicitly; generic bulk restore does not sequence the read/write aliases.
 """
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from typing import Any
+
 import threading
 
 import pyrogue as pr
 
+# Keep the vendor package importable until this device is instantiated.
+_pollWithReadBlocks = getattr(pr, 'pollWithReadBlocks', lambda method: method)
+
 
 class Tmp451(pr.Device):
     def __init__(self, **kwargs):
+        if not hasattr(pr, 'pollWithReadBlocks'):
+            # Update the release guidance when the decorator ships.
+            version = getattr(pr, '__version__', 'unknown')
+            raise RuntimeError(
+                f'Tmp451 requires pyrogue.pollWithReadBlocks. Detected Rogue {version}. '
+                'Rogue releases through 6.17.0 lack this decorator. '
+                'Install a development build or later release that includes it.')
+
         super().__init__(**kwargs)
+
         self._temperatureLock = threading.RLock()
+        self._validTemperatures = set()
 
         # Temperature bytes, status and identification.
 
@@ -508,29 +528,39 @@ class Tmp451(pr.Device):
 
         self.add(pr.LinkVariable(
             name         = 'LocalTemperature',
-            description  = 'Local die temperature. A read fetches ConfigurationRead, LocalHighByte, then LocalLowByte for a paired 0.0625 degC result.',
+            description  = 'Local die temperature. Reads and polls acquire the high and low bytes consecutively.',
             mode         = 'RO',
             units        = 'degC',
             disp         = '{:0.4f}',
-            dependencies = [self.ConfigurationRead, self.LocalHighByte, self.LocalLowByte],
+            dependencies = [self.LocalHighByte, self.LocalLowByte],
             linkedGet    = self._temperature_getter(self.LocalHighByte, self.LocalLowByte),
         ))
 
         self.add(pr.LinkVariable(
             name         = 'RemoteTemperature',
-            description  = 'Remote diode temperature. A read fetches ConfigurationRead, RemoteHighByte, then RemoteLowByte for a paired 0.0625 degC result.',
+            description  = 'Remote diode temperature. Reads and polls acquire the high and low bytes consecutively.',
             mode         = 'RO',
             units        = 'degC',
             disp         = '{:0.4f}',
-            dependencies = [self.ConfigurationRead, self.RemoteHighByte, self.RemoteLowByte],
+            dependencies = [self.RemoteHighByte, self.RemoteLowByte],
             linkedGet    = self._temperature_getter(self.RemoteHighByte, self.RemoteLowByte),
         ))
+
+        self._temperaturePairs = (
+            (self.LocalHighByte, self.LocalLowByte),
+            (self.RemoteHighByte, self.RemoteLowByte))
+        self._temperatureVariables = {self.ConfigurationRead}
+        for pair in self._temperaturePairs:
+            self._temperatureVariables.update(pair)
 
         @self.command()
         def ReadTemperatures():
             with self._temperatureLock:
-                return dict(local=self.LocalTemperature.get(read=True),
-                            remote=self.RemoteTemperature.get(read=True))
+                self.readBlocks(recurse=False)
+
+                return dict(
+                    local=self.LocalTemperature.get(read=False),
+                    remote=self.RemoteTemperature.get(read=False))
 
     def _reader(self, node):
         def get(read):
@@ -548,11 +578,78 @@ class Tmp451(pr.Device):
     def temperature(high, low, configuration):
         return high + (low >> 4) / 16.0 - (64.0 if configuration & 4 else 0.0)
 
-    def _temperature_getter(self, high, low):
-        def get(read):
+    def _temperature_getter(self, high: pr.RemoteVariable, low: pr.RemoteVariable) -> Callable[[bool], float]:
+        def get(read: bool) -> float:
             with self._temperatureLock:
-                config = self.ConfigurationRead.get(read=read)
-                msb = high.get(read=read)
-                lsb = low.get(read=read)
-                return self.temperature(msb, lsb, config)
+                if read:
+                    self.readBlocks(recurse=False, variable=high)
+
+                if high not in self._validTemperatures:
+                    return float('nan')
+
+                return self.temperature(
+                    high.get(read=False), low.get(read=False),
+                    self.ConfigurationRead.get(read=False))
+
         return get
+
+    def _read_temperatures(self, requested):
+        pairs = [pair for pair in self._temperaturePairs if not requested.isdisjoint(pair)]
+        previous = self._validTemperatures.copy()
+        self._validTemperatures.difference_update(high for high, _ in pairs)
+
+        try:
+            oldConfig = self.ConfigurationRead.value()
+            super().readBlocks(recurse=False, variable=self.ConfigurationRead, waitEach=True)
+            if (oldConfig ^ self.ConfigurationRead.value()) & 4:
+                self._validTemperatures.clear()
+
+            for high, low in pairs:
+                # Reading any other register between these releases the fraction.
+                super().readBlocks(recurse=False, variable=high, waitEach=True)
+                super().readBlocks(recurse=False, variable=low, waitEach=True)
+
+            self._validTemperatures.update(high for high, _ in pairs)
+        finally:
+            for high in previous - self._validTemperatures:
+                high._queueUpdate()
+
+    @_pollWithReadBlocks
+    def readBlocks(
+        self, *, recurse: bool = True, variable: Any = None,
+        blocks: Iterable[Any] | None = None, **kwargs: Any,
+    ) -> None:
+        """Acquire the selected measurements together under the device lock."""
+        if variable is not None and blocks is not None:
+            raise ValueError('Specify either blocks or variable')
+
+        bulk = variable is None and blocks is None
+        if bulk:
+            requested = self._temperatureVariables
+            selected = ()
+        else:
+            selected = (variable._block,) if variable is not None else tuple(blocks)
+            if not selected:
+                return
+
+            requested = {node for block in selected for node in block.variables
+                         if node in self._temperatureVariables}
+
+        with self._temperatureLock, self.root.updateGroup():
+            if self.enable.value() is not True:
+                raise RuntimeError(f'{self.path} is disabled; cannot read measurements')
+
+            if requested:
+                self._read_temperatures(requested)
+
+            # Keep explicitly selected status/configuration reads at Block
+            # granularity. Multiple fields can share a single register.
+            for block in selected:
+                if not requested.isdisjoint(block.variables):
+                    continue
+
+                super().readBlocks(recurse=False, blocks=[block], waitEach=True)
+
+        if recurse and bulk:
+            for child in self.devices.values():
+                child.readBlocks(recurse=True, **kwargs)

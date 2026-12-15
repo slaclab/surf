@@ -11,23 +11,42 @@
 
 Offsets are four times the device register number; values are right justified
 by the big-endian I2cRegMaster. No seven-byte accumulator registers are exposed.
-ReadMeasurements refreshes the latched measurements before reading. Ordinary
-register reads do not refresh. BYTE_COUNT and I2C_HISPEED must remain disabled.
+Engineering-value reads, measurement-register reads, bulk reads and polling
+use the device readBlocks sequence. BYTE_COUNT and I2C_HISPEED must remain
+disabled. Native polling requires Rogue pollWithReadBlocks support.
 Raw registers, including configuration, intentionally remain excluded from
 bulk operations and standard NoConfig-filtered saves. Configure explicitly,
 then use Refresh to apply pending settings; generic restore does not do this.
 """
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from typing import Any
+
 import math
 import threading
 import time
 
 import pyrogue as pr
 
+# Keep the vendor package importable until this device is instantiated.
+_pollWithReadBlocks = getattr(pr, 'pollWithReadBlocks', lambda method: method)
+
 
 class Pac1954(pr.Device):
     def __init__(self, *, shuntResistors=None, channelNames=None, **kwargs):
+        if not hasattr(pr, 'pollWithReadBlocks'):
+            # Update the release guidance when the decorator ships.
+            version = getattr(pr, '__version__', 'unknown')
+            raise RuntimeError(
+                f'Pac1954 requires pyrogue.pollWithReadBlocks. Detected Rogue {version}. '
+                'Rogue releases through 6.17.0 lack this decorator. '
+                'Install a development build or later release that includes it.')
+
         super().__init__(**kwargs)
+
         self._monitorLock = threading.RLock()
+        self._validMeasurements = set()
         shunts = tuple(shuntResistors) if shuntResistors is not None else (None,) * 4
         names = tuple(channelNames) if channelNames is not None else tuple(f'Channel{i+1}' for i in range(4))
         if len(shunts) != 4 or len(names) != 4:
@@ -620,7 +639,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[0]',
-            description  = 'Channel 1 latched VBUS code; updated by ReadMeasurements.',
+            description  = 'Channel 1 latched VBUS code; updated by chip acquisition.',
             offset       = (0x07 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -632,7 +651,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[0]',
-            description  = 'Channel 1 latched VSENSE code; updated by ReadMeasurements.',
+            description  = 'Channel 1 latched VSENSE code; updated by chip acquisition.',
             offset       = (0x0B << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -644,7 +663,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[0]',
-            description  = 'Channel 1 latched eight-sample VBUS average code; updated by ReadMeasurements.',
+            description  = 'Channel 1 latched eight-sample VBUS average code; updated by chip acquisition.',
             offset       = (0x0F << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -656,7 +675,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[0]',
-            description  = 'Channel 1 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
+            description  = 'Channel 1 latched eight-sample VSENSE average code; updated by chip acquisition.',
             offset       = (0x13 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -668,7 +687,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[0]',
-            description  = 'Channel 1 latched VPOWER code; updated by ReadMeasurements.',
+            description  = 'Channel 1 latched VPOWER code; updated by chip acquisition.',
             offset       = (0x17 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -683,8 +702,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageRaw[0]],
             linkedGet    = self._measurement_getter(self.BusVoltageRaw[0], 0, 'bus'),
         ))
 
@@ -693,8 +712,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[0]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[0], 0, 'sense'),
         ))
 
@@ -703,8 +722,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageAverageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageAverageRaw[0]],
             linkedGet    = self._measurement_getter(self.BusVoltageAverageRaw[0], 0, 'bus'),
         ))
 
@@ -713,8 +732,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[0]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[0], 0, 'sense'),
         ))
 
@@ -723,8 +742,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[0]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[0], 0, 'current'),
         ))
 
@@ -733,8 +752,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[0]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[0], 0, 'current'),
         ))
 
@@ -743,8 +762,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'W',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.PowerRaw[0], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.PowerRaw[0]],
             linkedGet    = self._measurement_getter(self.PowerRaw[0], 0, 'power'),
         ))
 
@@ -758,7 +777,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[1]',
-            description  = 'Channel 2 latched VBUS code; updated by ReadMeasurements.',
+            description  = 'Channel 2 latched VBUS code; updated by chip acquisition.',
             offset       = (0x08 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -770,7 +789,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[1]',
-            description  = 'Channel 2 latched VSENSE code; updated by ReadMeasurements.',
+            description  = 'Channel 2 latched VSENSE code; updated by chip acquisition.',
             offset       = (0x0C << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -782,7 +801,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[1]',
-            description  = 'Channel 2 latched eight-sample VBUS average code; updated by ReadMeasurements.',
+            description  = 'Channel 2 latched eight-sample VBUS average code; updated by chip acquisition.',
             offset       = (0x10 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -794,7 +813,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[1]',
-            description  = 'Channel 2 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
+            description  = 'Channel 2 latched eight-sample VSENSE average code; updated by chip acquisition.',
             offset       = (0x14 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -806,7 +825,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[1]',
-            description  = 'Channel 2 latched VPOWER code; updated by ReadMeasurements.',
+            description  = 'Channel 2 latched VPOWER code; updated by chip acquisition.',
             offset       = (0x18 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -821,8 +840,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageRaw[1]],
             linkedGet    = self._measurement_getter(self.BusVoltageRaw[1], 1, 'bus'),
         ))
 
@@ -831,8 +850,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[1]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[1], 1, 'sense'),
         ))
 
@@ -841,8 +860,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageAverageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageAverageRaw[1]],
             linkedGet    = self._measurement_getter(self.BusVoltageAverageRaw[1], 1, 'bus'),
         ))
 
@@ -851,8 +870,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[1]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[1], 1, 'sense'),
         ))
 
@@ -861,8 +880,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[1]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[1], 1, 'current'),
         ))
 
@@ -871,8 +890,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[1]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[1], 1, 'current'),
         ))
 
@@ -881,8 +900,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'W',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.PowerRaw[1], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.PowerRaw[1]],
             linkedGet    = self._measurement_getter(self.PowerRaw[1], 1, 'power'),
         ))
 
@@ -896,7 +915,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[2]',
-            description  = 'Channel 3 latched VBUS code; updated by ReadMeasurements.',
+            description  = 'Channel 3 latched VBUS code; updated by chip acquisition.',
             offset       = (0x09 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -908,7 +927,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[2]',
-            description  = 'Channel 3 latched VSENSE code; updated by ReadMeasurements.',
+            description  = 'Channel 3 latched VSENSE code; updated by chip acquisition.',
             offset       = (0x0D << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -920,7 +939,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[2]',
-            description  = 'Channel 3 latched eight-sample VBUS average code; updated by ReadMeasurements.',
+            description  = 'Channel 3 latched eight-sample VBUS average code; updated by chip acquisition.',
             offset       = (0x11 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -932,7 +951,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[2]',
-            description  = 'Channel 3 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
+            description  = 'Channel 3 latched eight-sample VSENSE average code; updated by chip acquisition.',
             offset       = (0x15 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -944,7 +963,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[2]',
-            description  = 'Channel 3 latched VPOWER code; updated by ReadMeasurements.',
+            description  = 'Channel 3 latched VPOWER code; updated by chip acquisition.',
             offset       = (0x19 << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -959,8 +978,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageRaw[2]],
             linkedGet    = self._measurement_getter(self.BusVoltageRaw[2], 2, 'bus'),
         ))
 
@@ -969,8 +988,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[2]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[2], 2, 'sense'),
         ))
 
@@ -979,8 +998,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageAverageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageAverageRaw[2]],
             linkedGet    = self._measurement_getter(self.BusVoltageAverageRaw[2], 2, 'bus'),
         ))
 
@@ -989,8 +1008,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[2]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[2], 2, 'sense'),
         ))
 
@@ -999,8 +1018,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[2]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[2], 2, 'current'),
         ))
 
@@ -1009,8 +1028,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[2]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[2], 2, 'current'),
         ))
 
@@ -1019,8 +1038,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'W',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.PowerRaw[2], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.PowerRaw[2]],
             linkedGet    = self._measurement_getter(self.PowerRaw[2], 2, 'power'),
         ))
 
@@ -1034,7 +1053,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageRaw[3]',
-            description  = 'Channel 4 latched VBUS code; updated by ReadMeasurements.',
+            description  = 'Channel 4 latched VBUS code; updated by chip acquisition.',
             offset       = (0x0A << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -1046,7 +1065,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageRaw[3]',
-            description  = 'Channel 4 latched VSENSE code; updated by ReadMeasurements.',
+            description  = 'Channel 4 latched VSENSE code; updated by chip acquisition.',
             offset       = (0x0E << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -1058,7 +1077,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'BusVoltageAverageRaw[3]',
-            description  = 'Channel 4 latched eight-sample VBUS average code; updated by ReadMeasurements.',
+            description  = 'Channel 4 latched eight-sample VBUS average code; updated by chip acquisition.',
             offset       = (0x12 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -1070,7 +1089,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'SenseVoltageAverageRaw[3]',
-            description  = 'Channel 4 latched eight-sample VSENSE average code; updated by ReadMeasurements.',
+            description  = 'Channel 4 latched eight-sample VSENSE average code; updated by chip acquisition.',
             offset       = (0x16 << 2),
             bitSize      = 16,
             bitOffset    = 0,
@@ -1082,7 +1101,7 @@ class Pac1954(pr.Device):
 
         self.add(pr.RemoteVariable(
             name         = 'PowerRaw[3]',
-            description  = 'Channel 4 latched VPOWER code; updated by ReadMeasurements.',
+            description  = 'Channel 4 latched VPOWER code; updated by chip acquisition.',
             offset       = (0x1A << 2),
             bitSize      = 32,
             bitOffset    = 0,
@@ -1097,8 +1116,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageRaw[3]],
             linkedGet    = self._measurement_getter(self.BusVoltageRaw[3], 3, 'bus'),
         ))
 
@@ -1107,8 +1126,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[3]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[3], 3, 'sense'),
         ))
 
@@ -1117,8 +1136,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.BusVoltageAverageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.BusVoltageAverageRaw[3]],
             linkedGet    = self._measurement_getter(self.BusVoltageAverageRaw[3], 3, 'bus'),
         ))
 
@@ -1127,8 +1146,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'V',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[3]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[3], 3, 'sense'),
         ))
 
@@ -1137,8 +1156,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageRaw[3]],
             linkedGet    = self._measurement_getter(self.SenseVoltageRaw[3], 3, 'current'),
         ))
 
@@ -1147,8 +1166,8 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'A',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.SenseVoltageAverageRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.SenseVoltageAverageRaw[3]],
             linkedGet    = self._measurement_getter(self.SenseVoltageAverageRaw[3], 3, 'current'),
         ))
 
@@ -1157,10 +1176,18 @@ class Pac1954(pr.Device):
             mode         = 'RO',
             units        = 'W',
             disp         = '{:0.6g}',
-            description  = 'Latched value; use ReadMeasurements to refresh. NaN current/power means shunt is unknown.',
-            dependencies = [self.PowerRaw[3], self.RangeLatched, self.ControlLatched],
+            description  = 'Reads and polls refresh the chip and fetch this register. Unknown shunts yield NaN current/power.',
+            dependencies = [self.PowerRaw[3]],
             linkedGet    = self._measurement_getter(self.PowerRaw[3], 3, 'power'),
         ))
+
+        self._channelRegisters = [
+            (self.BusVoltageRaw[i], self.SenseVoltageRaw[i], self.BusVoltageAverageRaw[i],
+             self.SenseVoltageAverageRaw[i], self.PowerRaw[i])
+            for i in range(4)]
+        self._measurementVariables = {self.ControlLatched, self.RangeLatched}
+        for registers in self._channelRegisters:
+            self._measurementVariables.update(registers)
 
         @self.command()
         def ReadMeasurements():
@@ -1183,54 +1210,139 @@ class Pac1954(pr.Device):
         signed = raw - 65536 if raw & 0x8000 else raw
         return signed * fullScale / (32768.0 if mode == 1 else 65536.0)
 
-    def _measurement_getter(self, node, index, quantity):
-        def get():
-            # All engineering values refer to the last explicit snapshot.
-            ranges = self.RangeLatched.get(read=False)
-            control = self.ControlLatched.get(read=False)
-            if control & (1 << (7-index)):
-                return float('nan')
-            senseMode = (ranges >> (14-2*index)) & 3
-            busMode = (ranges >> (6-2*index)) & 3
-            raw = node.get(read=False)
-            if quantity == 'bus':
-                return self.voltage(raw, busMode, 32.0)
-            if quantity == 'sense':
-                return self.voltage(raw, senseMode, 0.1)
-            shunt = self.shuntResistors[index]
-            if shunt is None:
-                return float('nan')
-            if quantity == 'current':
-                return self.voltage(raw, senseMode, 0.1) / shunt
-            if 3 in (senseMode, busMode):
-                return float('nan')
-            code = raw >> 2  # VPOWER's low two wire bits are padding.
-            if senseMode or busMode:
-                if code & (1 << 29):
-                    code -= 1 << 30
-                # DS20006539F Eq. 5-6: full bipolar range uses 2**29;
-                # unipolar and FSR/2 use 2**30. The chip scales its product.
-                denominator = 1 << (29 if 1 in (senseMode, busMode) else 30)
-                return code * 3.2 / (denominator * shunt)
-            return code * 3.2 / ((1 << 30) * shunt)
+    def _measurement_getter(self, node: pr.RemoteVariable, index: int, quantity: str) -> Callable[[bool], float]:
+        def get(read: bool) -> float:
+            with self._monitorLock:
+                if read:
+                    self.readBlocks(recurse=False, variable=node)
+
+                if node not in self._validMeasurements:
+                    return float('nan')
+
+                return self._convert_measurement(node, index, quantity)
+
         return get
 
-    def readMeasurements(self):
+    def _convert_measurement(self, node: pr.RemoteVariable, index: int, quantity: str) -> float:
+        ranges = self.RangeLatched.get(read=False)
+        control = self.ControlLatched.get(read=False)
+        if control & (1 << (7-index)):
+            return float('nan')
+        senseMode = (ranges >> (14-2*index)) & 3
+        busMode = (ranges >> (6-2*index)) & 3
+        raw = node.get(read=False)
+        if quantity == 'bus':
+            return self.voltage(raw, busMode, 32.0)
+        if quantity == 'sense':
+            return self.voltage(raw, senseMode, 0.1)
+        shunt = self.shuntResistors[index]
+        if shunt is None:
+            return float('nan')
+        if quantity == 'current':
+            return self.voltage(raw, senseMode, 0.1) / shunt
+        if 3 in (senseMode, busMode):
+            return float('nan')
+        code = raw >> 2  # VPOWER's low two wire bits are padding.
+        if senseMode or busMode:
+            if code & (1 << 29):
+                code -= 1 << 30
+            # DS20006539F Eq. 5-6: full bipolar range uses 2**29;
+            # unipolar and FSR/2 use 2**30. The chip scales its product.
+            denominator = 1 << (29 if 1 in (senseMode, busMode) else 30)
+            return code * 3.2 / (denominator * shunt)
+        return code * 3.2 / ((1 << 30) * shunt)
+
+    def readMeasurements(self) -> dict[str, float]:
         with self._monitorLock:
-            if self.SmbusSettings.get(read=True) & 0x05:
-                raise RuntimeError('PAC1954 BYTE_COUNT/I2C_HISPEED must be disabled')
-            self.RefreshVCommand()
-            time.sleep(0.001)
-            self.ControlLatched.get(read=True)
-            self.RangeLatched.get(read=True)
-            for i in range(4):
-                if self.ControlLatched.get(read=False) & (1 << (7-i)):
-                    continue
-                ranges = self.RangeLatched.get(read=False)
-                if 3 in ((ranges >> (14-2*i)) & 3, (ranges >> (6-2*i)) & 3):
-                    raise ValueError('Reserved PAC1954 range mode')
-                for kind in ('BusVoltageRaw', 'SenseVoltageRaw', 'BusVoltageAverageRaw',
-                             'SenseVoltageAverageRaw', 'PowerRaw'):
-                    self.nodes[f'{kind}[{i}]'].get(read=True)
+            self.readBlocks(recurse=False)
+
             return {name: self.nodes[name].get(read=False) for i in range(4)
                     for name in (f'BusVoltage[{i}]', f'Current[{i}]', f'Power[{i}]')}
+
+    def _read_register(self, variable: pr.RemoteVariable) -> int:
+        # Bypass this device's sequencing override for individual transfers.
+        super().readBlocks(recurse=False, variable=variable, waitEach=True)
+        return variable.get(read=False)
+
+    def _read_measurements(self, requested):
+        # Published values are valid only after the entire selected batch succeeds.
+        previous = self._validMeasurements.copy()
+        self._validMeasurements.difference_update(requested)
+        acquired = set()
+
+        try:
+            if self._read_register(self.SmbusSettings) & 0x05:
+                raise RuntimeError('PAC1954 BYTE_COUNT/I2C_HISPEED must be disabled')
+
+            oldRanges = self.RangeLatched.value()
+            self.RefreshVCommand()
+            time.sleep(0.001)
+            control = self._read_register(self.ControlLatched)
+            ranges = self._read_register(self.RangeLatched)
+
+            # A new range must never reinterpret cached data from an older read.
+            for i, registers in enumerate(self._channelRegisters):
+                mask = (3 << (14-2*i)) | (3 << (6-2*i))
+                if control & (1 << (7-i)) or (oldRanges ^ ranges) & mask:
+                    self._validMeasurements.difference_update(registers)
+
+            for i, registers in enumerate(self._channelRegisters):
+                if control & (1 << (7-i)) or requested.isdisjoint(registers):
+                    continue
+
+                if 3 in ((ranges >> (14-2*i)) & 3, (ranges >> (6-2*i)) & 3):
+                    raise ValueError('Reserved PAC1954 range mode')
+
+                for node in registers:
+                    if node in requested:
+                        self._read_register(node)
+                        acquired.add(node)
+
+            self._validMeasurements.update(acquired)
+        finally:
+            # Notify links whose register was skipped or failed, including
+            # unselected channels invalidated by a configuration change.
+            for node in previous - self._validMeasurements:
+                node._queueUpdate()
+
+    @_pollWithReadBlocks
+    def readBlocks(
+        self, *, recurse: bool = True, variable: Any = None,
+        blocks: Iterable[Any] | None = None, **kwargs: Any,
+    ) -> None:
+        """Acquire the selected measurements together under the device lock."""
+        if variable is not None and blocks is not None:
+            raise ValueError('Specify either blocks or variable')
+
+        bulk = variable is None and blocks is None
+        if bulk:
+            requested = self._measurementVariables
+            selected = ()
+        else:
+            selected = (variable._block,) if variable is not None else tuple(blocks)
+            if not selected:
+                return
+
+            requested = {node for block in selected for node in block.variables
+                         if node in self._measurementVariables}
+
+        with self._monitorLock, self.root.updateGroup():
+            if self.enable.value() is not True:
+                raise RuntimeError(f'{self.path} is disabled; cannot read measurements')
+
+            if requested:
+                self._read_measurements(requested)
+
+            # Keep explicitly selected status/configuration reads at Block
+            # granularity. Multiple fields can share a single register.
+            for block in selected:
+                if not requested.isdisjoint(block.variables):
+                    continue
+                if requested and block is self.SmbusSettings._block:
+                    continue
+
+                super().readBlocks(recurse=False, blocks=[block], waitEach=True)
+
+        if recurse and bulk:
+            for child in self.devices.values():
+                child.readBlocks(recurse=True, **kwargs)

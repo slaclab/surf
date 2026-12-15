@@ -4,6 +4,35 @@
 TDM, using [`surf.I2cRegSlave`](../../../protocols/i2c/rtl/I2cRegSlave.vhd).
 The matching PyRogue device is `surf.devices.ti.Tmp451`.
 
+## Python readout
+
+Temperature `get(read=True)` reads configuration and the requested pair,
+high byte immediately followed by fractional byte, under one lock. Selecting
+either raw byte also reads its partner. `ReadTemperatures()` and device bulk
+reads acquire both pairs, local first. Cached conversions do no I/O.
+A missing or failed pair yields NaN until successfully read. A change of
+temperature range also invalidates older pairs.
+
+Native polling uses `@pr.pollWithReadBlocks` from
+[Rogue PR #1635](https://github.com/slaclab/rogue/pull/1635).
+A batch acquires only the requested pairs and reads configuration
+once.
+
+Constructing `Tmp451` requires a Rogue build with `pyrogue.pollWithReadBlocks`.
+Releases through 6.17.0 lack this decorator. Use a development build or a
+later release that includes it. The constructor checks for the decorator
+and reports the detected version on failure. Other devices in the package
+remain importable.
+
+Use the device's `setPollInterval()` to change or
+stop all active raw dependency polls. Explicit read errors propagate.
+Rogue logs polling errors. Acquisition is synchronous even when no
+completion wait is requested. Raw temperature reads also use the safe sequence.
+Status reads and configuration writes remain explicit; bulk writes do not apply
+settings. Posted expert writes must not race with acquisition.
+
+## Simulation interface
+
 Drive `clk`, synchronous active-high `rst`, `nack` and unsigned Q8.8 degrees C
 on `temperature`. Provide pull-ups on open-drain `scl`/`sda`; the fixed seven-bit
 device address is `0x4C`. `nack` disables address

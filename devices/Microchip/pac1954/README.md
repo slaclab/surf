@@ -9,10 +9,38 @@ device map. Keep BYTE_COUNT and I2C_HISPEED disabled.
 
 The Python model is `surf.devices.microchip.Pac1954` in
 [`_Pac1954.py`](../../../python/surf/devices/microchip/_Pac1954.py). It uses
-explicit `ReadMeasurements()` snapshots: REFRESH_V, at least 1 ms settling,
-latched range/control reads, then enabled-channel values. `Refresh()` applies
-configuration and resets accumulators. Raw registers are excluded from bulk
-operations; ALERT_STATUS is read-clear. Engineering links use cached data.
+ordinary register-backed RemoteVariables and engineering LinkVariables.
+A single measurement `get(read=True)` checks SMBus settings, sends REFRESH_V,
+waits at least 1 ms, reads the latched control and range, then reads the
+requested data register. Two explicit calls perform two fresh acquisitions.
+For multiple channels, use `values = device.ReadMeasurements()` and access
+`values['Current[0]']`, or read the device once and use `.value()` on the links.
+Bulk acquisition reads all enabled channels, including averages.
+
+Native polling uses `@pr.pollWithReadBlocks` from
+[Rogue PR #1635](https://github.com/slaclab/rogue/pull/1635).
+The driver acquires only the registers due together, sharing the refresh and
+latched configuration. For example, polling two currents together takes six
+transfers. Polling sense voltage and current for the same channel shares one
+raw register. The chip lock protects acquisition and cached conversion.
+Cached reads perform no I/O. A failed acquisition invalidates its selected
+values. A changed range or disabled channel also invalidates older readings
+on that channel. Invalid measurements yield NaN until successfully read.
+
+Constructing `Pac1954` requires a Rogue build with `pyrogue.pollWithReadBlocks`.
+Releases through 6.17.0 lack this decorator. Use a development build or a
+later release that includes it. The constructor checks for the decorator
+and reports the detected version on failure. Other devices in the package
+remain importable.
+
+Use the device's `setPollInterval()` to change or stop all
+active raw dependency polls. Linked interval propagation only requests faster
+polling. Acquisition is synchronous even when no completion wait is requested.
+REFRESH_V preserves the running accumulators and can apply pending control
+settings. `Refresh()` also resets accumulators. Whole-device reads
+select measurement registers only; ALERT_STATUS remains an explicit read-clear
+access. Raw measurement reads are also routed through the acquisition sequence.
+
 Configuration registers also retain `bulkOpEn=False` and `NoConfig`: set them
 explicitly and call `Refresh()` to apply pending settings. Generic YAML/bulk
 restore is not a supported configuration sequence. `SlowStatus` exposes the
