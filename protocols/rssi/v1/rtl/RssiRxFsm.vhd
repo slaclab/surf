@@ -30,7 +30,7 @@
 --                       Increment txBufferAddr.
 --                       Register the received SeqN for acknowledgment.
 --
--- SYN parameters are staged until all three words pass checksum and frame
+-- SYN parameters are staged until all three full words pass checksum and frame
 -- boundary validation. A new SOF during an incomplete SYN is held until the
 -- parser restarts at that frame.
 -- DATA may carry BUSY for the peer's receive-side flow control. Duplicate
@@ -129,8 +129,11 @@ entity RssiRxFsm is
 
       -- SSI Application side interface OUT
       appSsiMaster_o : out SsiMasterType;
-      appSsiSlave_i  : in  SsiSlaveType
-      );
+      appSsiSlave_i  : in  SsiSlaveType;
+
+      -- Negotiated bytes beyond the complete words in rxBufferSize_i
+      rxTailBytes_i : in slv(2 downto 0) := "000"
+   );
 end entity RssiRxFsm;
 
 architecture rtl of RssiRxFsm is
@@ -139,6 +142,7 @@ architecture rtl of RssiRxFsm is
    constant SSI_MASTER_INIT_C  : SsiMasterType := axis2SsiMaster(RSSI_AXIS_CONFIG_C, AXI_STREAM_MASTER_INIT_C);
    constant SSI_SLAVE_NOTRDY_C : SsiSlaveType  := axis2SsiSlave(RSSI_AXIS_CONFIG_C, AXI_STREAM_SLAVE_INIT_C, AXI_STREAM_CTRL_UNUSED_C);
    constant SSI_SLAVE_RDY_C    : SsiSlaveType  := axis2SsiSlave(RSSI_AXIS_CONFIG_C, AXI_STREAM_SLAVE_FORCE_C, AXI_STREAM_CTRL_UNUSED_C);
+   constant FULL_KEEP_C        : slv(RSSI_WORD_WIDTH_C-1 downto 0) := (others => '1');
 
    type TspStateType is (
       --
@@ -172,7 +176,6 @@ architecture rtl of RssiRxFsm is
       rxBufferAddr  : slv(WINDOW_ADDR_SIZE_G-1 downto 0);
       --
       segmentWe     : sl;
-      segmentData   : slv(RSSI_WORD_WIDTH_C*8-1 downto 0);
       duplicateData : sl;
 
       -- Packet flags
@@ -235,8 +238,7 @@ architecture rtl of RssiRxFsm is
       rxBufferAddr  => (others => '0'),
 
       --
-      segmentWe   => '0',
-      segmentData => (others => '0'),
+      segmentWe     => '0',
       duplicateData => '0',
 
       -- Packet flags
@@ -297,10 +299,11 @@ begin
 
    -----------------------------------------------------------------------------------------------
    comb : process (appSsiSlave_i, chksumValid_i, connActive_i, lastAckN_i, r,
-                   rdBuffData_i, rst_i, rxBufferSize_i, rxWindowSize_i,
+                   rdBuffData_i, rst_i, rxBufferSize_i, rxTailBytes_i, rxWindowSize_i,
                    s_chksumOk, tspSsiMaster_i, txWindowSize_i) is
 
-      variable v : RegType;
+      variable v        : RegType;
+      variable tailFits : boolean;
 
    begin
       v := r;
@@ -315,9 +318,6 @@ begin
       -- - increment in order received SeqN
       ------------------------------------------------------------
 
-      -- Pipeline the transport master
-      v.tspSsiMaster := tspSsiMaster_i;
-      v.headerData   := endianSwap64(tspSsiMaster_i.data(63 downto 0));
       case r.tspState is
          ----------------------------------------------------------------------
          when WAIT_SOF_S =>
@@ -403,8 +403,9 @@ begin
                v.synParam.maxSegSize := r.headerData (15 downto 0);
 
                --
-               if (r.tspSsiMaster.eof = '1' or r.tspSsiMaster.eofe = '1') then
-                  -- A SYN must continue beyond its first word.
+               if (r.tspSsiMaster.keep(FULL_KEEP_C'range) /= FULL_KEEP_C or
+                   r.tspSsiMaster.eof = '1' or r.tspSsiMaster.eofe = '1') then
+                  -- A SYN must start with a complete, non-final word.
                   v.tspState := DROP_S;
                elsif (v.rxF.ack = '1' and v.rxAckN /= lastAckN_i) then
                   -- Acknowledgment not valid
@@ -498,9 +499,10 @@ begin
                      v.tspSsiSlave := SSI_SLAVE_NOTRDY_C;
                      v.chkStb      := '0';
                      v.tspState    := DROP_S;
-                  elsif (tspSsiMaster_i.eofe = '1') or
-                     (r.rxHeaderAddr = 0 and tspSsiMaster_i.eof = '1') then
-                     -- Word 1 cannot end the frame; no SYN word may carry EOFE.
+                  elsif (tspSsiMaster_i.keep(FULL_KEEP_C'range) /= FULL_KEEP_C or
+                         tspSsiMaster_i.eofe = '1' or
+                         (r.rxHeaderAddr = 0 and tspSsiMaster_i.eof = '1')) then
+                     -- Both continuation words must be complete, including the checksum.
                      v.chkStb   := '0';
                      v.tspState := DROP_S;
                   end if;
@@ -584,12 +586,17 @@ begin
             -- Ready to receive further header data
             v.tspSsiSlave := SSI_SLAVE_RDY_C;
 
-            -- Check the next zero-based address before writing or accepting EOF.
-            -- rxBufferSize_i is a word count and never exceeds the physical RAM.
+            -- Only a final partial word may follow the negotiated full words.
+            -- Check physical depth independently in case the word count was clamped.
             v.segmentWe := '0';
             if (tspSsiMaster_i.valid = '1') then
                v.rxSegmentAddr := r.rxSegmentAddr + 1;
-               if (v.rxSegmentAddr >= rxBufferSize_i) then
+               -- RSSI uses contiguous TKEEP masks starting at byte zero.
+               tailFits := (v.rxSegmentAddr = rxBufferSize_i and
+                            tspSsiMaster_i.eof = '1' and tspSsiMaster_i.keep(0) = '1' and
+                            tspSsiMaster_i.keep(FULL_KEEP_C'range) <= genTKeep(rxTailBytes_i)(FULL_KEEP_C'range));
+               if (v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G) = '1' or
+                   (v.rxSegmentAddr >= rxBufferSize_i and not tailFits)) then
                   -- An oversized duplicate must not validate its ACK either.
                   v.tspState := DROP_S;
                else
@@ -687,6 +694,16 @@ begin
 
       ----------------------------------------------------------------------
       end case;
+
+      ------------------------------------------------------------
+      -- Capture the same beat that generated the checksum or RAM write strobe.
+      -- CHECK_S stalls the input while the preceding header is being checked.
+      -- A pending SOF must not replace that header's flags or sequence numbers.
+      v.tspSsiMaster.valid := '0';
+      if (v.tspSsiSlave.ready = '1' and tspSsiMaster_i.valid = '1') then
+         v.tspSsiMaster := tspSsiMaster_i;
+         v.headerData   := endianSwap64(tspSsiMaster_i.data(63 downto 0));
+      end if;
 
       ------------------------------------------------------------
       -- TX Application side FSM:
@@ -870,10 +887,6 @@ begin
          v.rxLastSeqN    := r.inOrderSeqN;
       end if;
 
-      if (v.segmentWe = '1') then
-         v.segmentData := tspSsiMaster_i.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
-      end if;
-
       -- Combinatorial outputs before the reset
       rdBuffAddr_o  <= v.txBufferAddr & v.txSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0);
       -- Transport side SSI output
@@ -890,11 +903,7 @@ begin
       -- Write and read ports
       wrBuffAddr_o <= r.rxBufferAddr & r.rxSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0);
       wrBuffWe_o   <= r.segmentWe;
-      if r.segmentWe = '1' then
-         wrBuffData_o <= r.segmentData;
-      else
-         wrBuffData_o <= r.tspSsiMaster.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
-      end if;
+      wrBuffData_o <= r.tspSsiMaster.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
 
       -- Assign outputs
       rxFlags_o      <= r.rxF;
