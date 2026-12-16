@@ -192,7 +192,10 @@ do not require an FPGA or an HDL simulator.
   only, loopback, the `Ctrl.RxReset` hook (timings, neighbour bits kept) and
   the per-lane EYESCANRESET hook (only the lane bit pulsed), `resetGroup`
   naming the `HtspAxiL` only for the shared reset (two lanes of one link
-  refused `--parallel true` before any write), `loopbackGroup` naming the
+  refused `--parallel true` before any write), `resetDomain` naming the
+  `HtspAxiL` under either hook (a shared-reset lane next to a per-lane-reset
+  lane of one link refused `--parallel true` before any write in either lane
+  order, two per-lane-reset lanes scanned in parallel), `loopbackGroup` naming the
   `HtspAxiL` (a parallel `--loopback` run of two lanes of one link refused
   before any write, a sequential one restoring the mode after each lane), a
   read-only `Ctrl.Loopback` (`writeEn=False`) not advertised so `--loopback`

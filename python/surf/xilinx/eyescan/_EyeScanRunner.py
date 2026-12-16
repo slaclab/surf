@@ -148,9 +148,20 @@ class EyeScanLink:
         Two selected lanes whose keys compare equal reset each other's GT
         through their RX reset hooks, so the runner refuses to scan them in
         parallel. The key is typically the device that owns the reset; its
-        ``path`` names it in the refusal.
+        ``path`` names it in the refusal. See also :meth:`resetDomain`.
         """
         return None
+
+    def resetDomain(self) -> Any:
+        """Return the key of the shared RX reset that reaches this lane's GT, whether or not its own hook uses it.
+
+        The runner refuses to scan two selected lanes in parallel when the
+        ``resetGroup`` key of one equals the ``resetDomain`` key of the other,
+        so a lane on a per-lane reset (``resetGroup`` ``None``) is still kept
+        out of a parallel run with a lane whose hook resets the whole core.
+        The default is :meth:`resetGroup`.
+        """
+        return self.resetGroup()
 
     def loopbackGroup(self) -> Any:
         """Return the key of the loopback control this lane shares with other lanes, or ``None`` when it is its own.
@@ -447,7 +458,7 @@ def addEyeScanArguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
         type     = argBool,
         required = False,
         default  = True,
-        help     = "Bathtub, Eye and Margin: scan every selected lane at the same time under one combined progress bar and print the per-lane lines once every lane ended; false scans one lane at a time with a bar per lane. Status and Probe always run one lane at a time. Refused when two selected lanes share one RX reset (see EyeScanLink.resetGroup), or one loopback control with --loopback (see EyeScanLink.loopbackGroup)",
+        help     = "Bathtub, Eye and Margin: scan every selected lane at the same time under one combined progress bar and print the per-lane lines once every lane ended; false scans one lane at a time with a bar per lane. Status and Probe always run one lane at a time. Refused when the RX reset of one selected lane reaches another (see EyeScanLink.resetGroup and resetDomain), or one loopback control with --loopback (see EyeScanLink.loopbackGroup)",
     )
 
     return parser
@@ -539,19 +550,16 @@ def prepareEyeScan(args: argparse.Namespace, numLane: int) -> EyeScanPlan:
 
 # Refuse a run a lane cannot take, with reads only, before any lane is written
 def checkLanes(targets, args):
-    # Lanes on one shared RX reset would reset each other's GT mid-scan when run in parallel
+    # A lane whose RX reset hook also reaches another lane's GT would reset it mid-scan when run in parallel
     if args.parallel and args.mode in SCAN_MODES and len(targets) > 1:
-        owners = []
-        for target in targets:
-            group = None if target.link is None else target.link.resetGroup()
-            if group is None:
-                continue
-            for seenGroup, seenLane in owners:
-                if seenGroup == group:
-                    raise ValueError(
-                        f'Invalid lanes {seenLane} and {target.lane}: one RX reset ({getattr(group, "path", group)}) '
-                        'covers both, so they cannot scan in parallel; use --parallel false')
-            owners.append((group, target.lane))
+        keys = [(t.lane, t.link.resetGroup(), t.link.resetDomain()) for t in targets if t.link is not None]
+        for i, (lane, group, domain) in enumerate(keys):
+            for otherLane, otherGroup, otherDomain in keys[i + 1:]:
+                for reset, reached in ((group, otherDomain), (otherGroup, domain)):
+                    if reset is not None and reset == reached:
+                        raise ValueError(
+                            f'Invalid lanes {lane} and {otherLane}: one RX reset ({getattr(reset, "path", reset)}) '
+                            'covers both, so they cannot scan in parallel; use --parallel false')
     # Lanes on one shared loopback control would overwrite each other's mode mid-scan when run in parallel
     if args.loopback is not None and args.parallel and args.mode in SCAN_MODES and len(targets) > 1:
         owners = []
@@ -1388,9 +1396,10 @@ def runEyeScan(
     combined progress bar; the lines of each lane print in lane order once
     every lane ended, and a lane that raises ends ``ERROR`` without stopping
     the others. Otherwise, and always in Status and Probe, the lanes run one at
-    a time. A parallel run of two lanes whose links share one RX reset (the
-    same ``EyeScanLink.resetGroup``) is refused, as their hooks would reset
-    each other's GT mid-scan, and so is a parallel ``--loopback`` run of two
+    a time. A parallel run of two lanes is refused when the RX reset of one
+    (its ``EyeScanLink.resetGroup``) reaches the other (its
+    ``EyeScanLink.resetDomain``), as that hook would reset the other GT
+    mid-scan, and so is a parallel ``--loopback`` run of two
     lanes that share one loopback control (``EyeScanLink.loopbackGroup``).
 
     A Ctrl-C aborts every running scan, which restores its registers and saves

@@ -16,6 +16,8 @@
 #    HtspCaui4GtyGt; it resets only that lane's eye-scan logic, so the lanes
 #    can scan in parallel, but the CAUI-4 link still drops briefly at each
 #    reset or re-arm (measured as LinkDownCnt steps on a Varium C1100).
+#    resetDomain() always names the HtspAxiL, so a lane on this hook is still
+#    refused --parallel true next to a lane of the same link on RxReset.
 # Ctrl.Loopback is also one register for the four GT lanes (loopbackGroup()
 # names the HtspAxiL, so the runner refuses a parallel --loopback run), and
 # it is only advertised when it is writable (HtspAxiL writeEn=True).
@@ -126,6 +128,10 @@ class HtspEyeScanLink(EyeScanLink):
     def resetGroup(self) -> Any:
         # Ctrl.RxReset resets every GT lane of the link, so those lanes share the HtspAxiL as key
         return self.htsp if self.sharedReset else None
+
+    def resetDomain(self) -> Any:
+        # Ctrl.RxReset reaches every GT lane of the link, whichever hook this lane uses
+        return self.htsp
 
     def loopbackGroup(self) -> Any:
         # Ctrl.Loopback is one register for every GT lane of the link

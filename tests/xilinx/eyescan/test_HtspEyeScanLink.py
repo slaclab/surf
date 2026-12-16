@@ -22,7 +22,10 @@
 #   keep the adapter's timings and pulse their own bit, leaving the neighbour
 #   bits as they were; resetGroup names the HtspAxiL only for the shared
 #   reset, so two lanes of one link are refused --parallel true before any
-#   write; loopbackGroup names the HtspAxiL, so a parallel --loopback run of
+#   write; resetDomain names the HtspAxiL under either hook, so a shared-reset
+#   lane next to a per-lane-reset lane of the same link is refused too, in
+#   either lane order, while two per-lane-reset lanes scan in parallel;
+#   loopbackGroup names the HtspAxiL, so a parallel --loopback run of
 #   two lanes of one link is refused before any write even with per-lane
 #   resets, while a sequential one sets and restores the mode around each
 #   lane in turn; a read-only Ctrl.Loopback is not advertised, so --loopback
@@ -178,6 +181,13 @@ def test_reset_group_names_the_htsp_core_only_for_the_shared_reset(htspLanes):
     assert htsp.HtspEyeScanLink(dev, sharedReset=False).resetGroup() is None
 
 
+def test_reset_domain_names_the_htsp_core_for_either_hook_and_the_base_link_has_none(htspLanes):
+    gt, dev, ctrl, model, mem = htspLanes()
+    assert htsp.HtspEyeScanLink(dev).resetDomain() is dev
+    assert htsp.HtspEyeScanLink(dev, sharedReset=False).resetDomain() is dev
+    assert es.EyeScanLink().resetDomain() is None
+
+
 def test_loopback_group_names_the_htsp_core_and_the_base_link_has_none(htspLanes):
     gt, dev, ctrl, model, mem = htspLanes()
     assert htsp.HtspEyeScanLink(dev).loopbackGroup() is dev
@@ -233,6 +243,32 @@ def test_two_lanes_of_one_link_are_refused_a_parallel_scan_before_any_write(htsp
         run([*BATHTUB, '--numLane', '2'], targets, tmp_path)
     assert os.listdir(tmp_path) == []
     assert writes(model, mem) == before
+
+
+@pytest.mark.parametrize('sharedLane', [0, 1])
+def test_a_shared_reset_lane_and_a_per_lane_reset_lane_of_one_link_are_refused_a_parallel_scan_before_any_write(
+        htspLanes, sharedLane, tmp_path):
+    # Ctrl.RxReset of the shared-reset lane also resets the GT of the per-lane-reset lane, in either lane order
+    gt, dev, ctrl, model, mem = htspLanes()
+    targets = [target(gt, dev, number=n, sharedReset=(n == sharedLane)) for n in (0, 1)]
+    before = writes(model, mem)
+    with pytest.raises(ValueError, match=f'Invalid lanes 0 and 1: one RX reset \\({dev.path}\\) covers both'):
+        run([*BATHTUB, '--numLane', '2'], targets, tmp_path)
+    assert os.listdir(tmp_path) == []
+    assert writes(model, mem) == before
+    assert mem.words[CTRL_WORD] == CTRL_SEED
+
+
+def test_two_per_lane_reset_lanes_of_one_link_scan_in_parallel(htspLanes, tmp_path, capsys):
+    # Two emulated GTs, each on its own EYESCANRESET hook, both adapters on the first HtspAxiL
+    gt0, dev, ctrl0, model0, mem0 = htspLanes(eyeScanReset=True)
+    gt1, _, ctrl1, model1, mem1 = htspLanes(eyeScanReset=True)
+    targets = [target(gt0, dev, number=0, sharedReset=False), target(gt1, dev, number=1, sharedReset=False)]
+    code, plan = run([*BATHTUB, '--numLane', '2'], targets, tmp_path)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert 'Lane[0] bathtub status=OK' in out and 'Lane[1] bathtub status=OK' in out
+    assert mem0.words[CTRL_WORD] == CTRL_SEED
 
 
 @pytest.mark.parametrize('eyeScanReset', [False, True])
