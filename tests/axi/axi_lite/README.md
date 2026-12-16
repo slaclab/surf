@@ -88,6 +88,10 @@ PYTHONPATH="$PWD/python" python -m pytest -q -n 0 tests/axi/axi_lite/test_AxiLit
 
 ## `AxiLiteRingBuffer` (PyRogue)
 
+Use `Dump(0)` to print all captured samples that fit in the PyRogue register
+map (up to 1,023), oldest first. Some PyRogue versions reuse the last argument,
+so after `Dump(16)` a plain `Dump()` may still print only the oldest 16 samples.
+
 `test_AxiLiteRingBufferRogue.py` drives the PyRogue `AxiLiteRingBuffer.Dump`
 command with real Rogue reads against a simulated control word and sample
 window. It checks that `Dump` prints every `BufferLength` sample oldest first,
