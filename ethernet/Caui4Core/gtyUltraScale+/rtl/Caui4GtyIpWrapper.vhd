@@ -55,8 +55,8 @@ entity Caui4GtyIpWrapper is
       -- GT Lane DRP Ports (stableClk domain)
       gtDrpAddr     : in  Slv10Array(3 downto 0) := (others => (others => '0'));
       gtDrpDi       : in  Slv16Array(3 downto 0) := (others => (others => '0'));
-      gtDrpEn       : in  slv(3 downto 0)       := (others => '0');
-      gtDrpWe       : in  slv(3 downto 0)       := (others => '0');
+      gtDrpEn       : in  slv(3 downto 0)        := (others => '0');
+      gtDrpWe       : in  slv(3 downto 0)        := (others => '0');
       gtDrpDo       : out Slv16Array(3 downto 0);
       gtDrpRdy      : out slv(3 downto 0);
       -- Common Block DRP Ports (stableClk domain)
@@ -67,7 +67,7 @@ entity Caui4GtyIpWrapper is
       comDrpDo      : out slv(15 downto 0);
       comDrpRdy     : out sl;
       -- Core DRP Ports (stableClk domain)
-      coreDrpAddr   : in  slv(9 downto 0)       := (others => '0');
+      coreDrpAddr   : in  slv(9 downto 0)        := (others => '0');
       coreDrpDi     : in  slv(15 downto 0)       := (others => '0');
       coreDrpEn     : in  sl                     := '0';
       coreDrpWe     : in  sl                     := '0';
