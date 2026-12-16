@@ -30,6 +30,14 @@ BUSY=0; an immediate falling-edge notification is not implemented. The
 See the [BUSY integration coverage](../../tests/protocols/rssi/README.md#fifo-pausebusy-regression)
 for the independent wire-peer regression and its recovery limits.
 
+With an RTL client, sustained BUSY while DATA remains unacknowledged can block
+NULL transmission as well as retransmission, eventually causing the server's
+receive-liveness timeout. This inherited limitation is tracked separately in
+[#1580](https://github.com/slaclab/surf/issues/1580); increasing the timeout only
+postpones it. The [wrapper regression](../../tests/protocols/rssi/README.md#wrapper-busy-and-delivery-regression)
+checks exact delivery and continuous connection during bounded BUSY recovery,
+and provides a diagnostic reproduction of the prolonged-stall failure.
+
 ## Keepalive Compatibility Contract
 
 This section records the SURF/Rogue implementation compatibility contract for

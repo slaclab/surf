@@ -39,6 +39,8 @@ The suite progresses from leaves to integration:
 - `test_RssiCoreWrapper.py` and `test_RssiCoreWrapperMultiStream.py` cover the
   packetizer/chunker boundary, segment/window configurations, routing,
   multi-stream loss recovery, and application-side sidebands.
+  The focused wrapper BUSY/delivery regression runs by default; the broader
+  wrapper sweeps remain gated.
 
 Default CI runs the currently stable RSSI cases. Focused cases that still expose
 unresolved RTL behavior are opt-in behind `RUN_RSSI_KNOWN_ISSUE_TESTS=1`, and a
@@ -171,6 +173,57 @@ Run known-issue and extended cases explicitly with:
 RUN_RSSI_KNOWN_ISSUE_TESTS=1 RUN_RSSI_EXTENDED_TESTS=1 \
     ./.venv/bin/python -m pytest -n 0 -q tests/protocols/rssi
 ```
+
+## Wrapper BUSY And Delivery Regression
+
+`test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure` runs by default
+through real RTL client/server wrappers. A finite producer submits 40 distinct
+one-word frames while the server output is stalled. After remote BUSY arrives,
+the sink drains concurrently with the producer and checks every payload and
+SSI field, then checks for trailing output. A monitor records any disconnect
+from connection establishment through the final quiet interval; automatic
+reconnection cannot conceal a failure. Both local and remote BUSY must appear.
+
+The focused case uses retransmission/NULL timeouts of **64/128 clocks**, with
+one clock per timeout unit. The former **16/48** combination retries while ACKs
+are still being processed. The added RX read cycle changes that timing enough
+to replay another stale packet, producing a measured 50-clock gap between
+accepted packets and a NULL-timeout closure before BUSY. In the controlled
+probe, 16/49 fails and 16/50, 16/64 and 64/48 pass. These are measurements for
+this topology and traffic, not universal supported-timeout limits. The default
+64/128 budgets provide margin without making NULL timeout exceed the entire
+transfer. Other wrapper scenarios retain their existing parameters.
+
+The old BUSY-only assertion passed on base RX despite a corrupt 17-word first
+frame. Bypassing READ also reaches BUSY but delivers the wrong first payload.
+Neither is a valid passing baseline for delivery; retain the RX corrections.
+
+```bash
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+```
+
+Diagnostic overrides are included in the simulation build identity. These
+commands intentionally reproduce unresolved timing/keepalive failures:
+
+```bash
+# Original short-timeout failure, before BUSY:
+RSSI_WRAPPER_RETRANS_TOUT=16 RSSI_WRAPPER_NULL_TOUT=48 \
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+
+# Hold output stalled for 256 more clocks after remote BUSY:
+RSSI_WRAPPER_BUSY_HOLD=256 \
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+```
+
+The latter reproduces [#1580](https://github.com/slaclab/surf/issues/1580): with
+outstanding DATA, the RTL client cannot send NULL while BUSY suppresses retry,
+and the server eventually expires its receive-liveness timer. This inherited
+TX/monitor interaction is separate from the RX changes. The passing default
+case proves bounded BUSY recovery, not indefinite-stall keepalive or Rogue
+interoperability. Do not raise the timeout and count that limitation as fixed.
 
 ## FIFO Pause/BUSY Regression
 
