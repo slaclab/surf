@@ -48,39 +48,39 @@ entity Caui4GtyIpWrapper is
       rxPolarity    : in  slv(3 downto 0)       := (others => '0');
       txPolarity    : in  slv(3 downto 0)       := (others => '0');
       txDiffCtrl    : in  Slv5Array(3 downto 0) := (others => "11000");
-      txPreCursor    : in  Slv5Array(3 downto 0)  := (others => "00000");
-      txPostCursor   : in  Slv5Array(3 downto 0)  := (others => "00000");
+      txPreCursor   : in  Slv5Array(3 downto 0) := (others => "00000");
+      txPostCursor  : in  Slv5Array(3 downto 0) := (others => "00000");
       -- GT Eye Scan Reset (active high, stableClk domain)
-      gtEyeScanReset : in  slv(3 downto 0)        := (others => '0');
+      gtEyeScanRst  : in  slv(3 downto 0)       := (others => '0');
       -- GT Lane DRP Ports (stableClk domain)
-      gtDrpAddr      : in  Slv10Array(3 downto 0) := (others => (others => '0'));
-      gtDrpDi        : in  Slv16Array(3 downto 0) := (others => (others => '0'));
-      gtDrpEn        : in  slv(3 downto 0)        := (others => '0');
-      gtDrpWe        : in  slv(3 downto 0)        := (others => '0');
-      gtDrpDo        : out Slv16Array(3 downto 0);
-      gtDrpRdy       : out slv(3 downto 0);
+      gtDrpAddr     : in  Slv10Array(3 downto 0) := (others => (others => '0'));
+      gtDrpDi       : in  Slv16Array(3 downto 0) := (others => (others => '0'));
+      gtDrpEn       : in  slv(3 downto 0)       := (others => '0');
+      gtDrpWe       : in  slv(3 downto 0)       := (others => '0');
+      gtDrpDo       : out Slv16Array(3 downto 0);
+      gtDrpRdy      : out slv(3 downto 0);
       -- Common Block DRP Ports (stableClk domain)
-      common0DrpAddr : in  slv(15 downto 0)       := (others => '0');
-      common0DrpDi   : in  slv(15 downto 0)       := (others => '0');
-      common0DrpEn   : in  sl                     := '0';
-      common0DrpWe   : in  sl                     := '0';
-      common0DrpDo   : out slv(15 downto 0);
-      common0DrpRdy  : out sl;
+      comDrpAddr    : in  slv(15 downto 0)       := (others => '0');
+      comDrpDi      : in  slv(15 downto 0)       := (others => '0');
+      comDrpEn      : in  sl                     := '0';
+      comDrpWe      : in  sl                     := '0';
+      comDrpDo      : out slv(15 downto 0);
+      comDrpRdy     : out sl;
       -- Core DRP Ports (stableClk domain)
-      coreDrpAddr    : in  slv(9 downto 0)        := (others => '0');
-      coreDrpDi      : in  slv(15 downto 0)       := (others => '0');
-      coreDrpEn      : in  sl                     := '0';
-      coreDrpWe      : in  sl                     := '0';
-      coreDrpDo      : out slv(15 downto 0);
-      coreDrpRdy     : out sl;
+      coreDrpAddr   : in  slv(9 downto 0)       := (others => '0');
+      coreDrpDi     : in  slv(15 downto 0)       := (others => '0');
+      coreDrpEn     : in  sl                     := '0';
+      coreDrpWe     : in  sl                     := '0';
+      coreDrpDo     : out slv(15 downto 0);
+      coreDrpRdy    : out sl;
       -- GT FPGA Ports
-      gtRefClkP      : in  sl;
-      gtRefClkN      : in  sl;
-      gtRefClkOut    : out sl;
-      gtRxP          : in  slv(3 downto 0);
-      gtRxN          : in  slv(3 downto 0);
-      gtTxP          : out slv(3 downto 0);
-      gtTxN          : out slv(3 downto 0));
+      gtRefClkP     : in  sl;
+      gtRefClkN     : in  sl;
+      gtRefClkOut   : out sl;
+      gtRxP         : in  slv(3 downto 0);
+      gtRxN         : in  slv(3 downto 0);
+      gtTxP         : out slv(3 downto 0);
+      gtTxN         : out slv(3 downto 0));
 end entity Caui4GtyIpWrapper;
 
 architecture mapping of Caui4GtyIpWrapper is
@@ -867,7 +867,7 @@ begin
             gt_rxn_in                            => gtRxN,
             gt_txusrclk2                         => txusrclk2,
             gt_loopback_in                       => gtLoopback,
-            gt_eyescanreset                      => gtEyeScanReset,
+            gt_eyescanreset                      => gtEyeScanRst,
             gt_eyescantrigger                    => (others => '0'),
             gt_rxcdrhold                         => (others => '0'),
             gt_rxpolarity                        => rxPolarity(3 downto 0),
@@ -948,12 +948,12 @@ begin
             gt_ref_clk_p                         => gtRefClkP,
             gt_ref_clk_n                         => gtRefClkN,
             init_clk                             => stableClk,
-            common0_drpaddr                      => common0DrpAddr,
-            common0_drpdi                        => common0DrpDi,
-            common0_drpwe                        => common0DrpWe,
-            common0_drpen                        => common0DrpEn,
-            common0_drprdy                       => common0DrpRdy,
-            common0_drpdo                        => common0DrpDo,
+            common0_drpaddr                      => comDrpAddr,
+            common0_drpdi                        => comDrpDi,
+            common0_drpwe                        => comDrpWe,
+            common0_drpen                        => comDrpEn,
+            common0_drprdy                       => comDrpRdy,
+            common0_drpdo                        => comDrpDo,
             rx_axis_tvalid                       => rxAxis.tvalid,
             rx_axis_tdata                        => rxAxis.tdata(511 downto 0),
             rx_axis_tlast                        => rxAxis.tlast,
@@ -1096,7 +1096,7 @@ begin
             gt_rxn_in                            => gtRxN,
             gt_txusrclk2                         => txusrclk2,
             gt_loopback_in                       => gtLoopback,
-            gt_eyescanreset                      => gtEyeScanReset,
+            gt_eyescanreset                      => gtEyeScanRst,
             gt_eyescantrigger                    => (others => '0'),
             gt_rxcdrhold                         => (others => '0'),
             gt_rxpolarity                        => rxPolarity(3 downto 0),
@@ -1177,12 +1177,12 @@ begin
             gt_ref_clk_p                         => gtRefClkP,
             gt_ref_clk_n                         => gtRefClkN,
             init_clk                             => stableClk,
-            common0_drpaddr                      => common0DrpAddr,
-            common0_drpdi                        => common0DrpDi,
-            common0_drpwe                        => common0DrpWe,
-            common0_drpen                        => common0DrpEn,
-            common0_drprdy                       => common0DrpRdy,
-            common0_drpdo                        => common0DrpDo,
+            common0_drpaddr                      => comDrpAddr,
+            common0_drpdi                        => comDrpDi,
+            common0_drpwe                        => comDrpWe,
+            common0_drpen                        => comDrpEn,
+            common0_drprdy                       => comDrpRdy,
+            common0_drpdo                        => comDrpDo,
             rx_axis_tvalid                       => rxAxis.tvalid,
             rx_axis_tdata                        => rxAxis.tdata(511 downto 0),
             rx_axis_tlast                        => rxAxis.tlast,
