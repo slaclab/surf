@@ -56,6 +56,14 @@ entity Caui4GtyIpWrapper is
       txDiffCtrl    : in  Slv5Array(3 downto 0) := (others => "11000");
       txPreCursor   : in  Slv5Array(3 downto 0) := (others => "00000");
       txPostCursor  : in  Slv5Array(3 downto 0) := (others => "00000");
+      -- GT FPGA Ports
+      gtRefClkP     : in  sl;
+      gtRefClkN     : in  sl;
+      gtRefClkOut   : out sl;
+      gtRxP         : in  slv(3 downto 0);
+      gtRxN         : in  slv(3 downto 0);
+      gtTxP         : out slv(3 downto 0);
+      gtTxN         : out slv(3 downto 0);
       -- GT Eye Scan Reset (async)
       gtEyeScanRst  : in  slv(3 downto 0)        := (others => '0');
       -- GT Channel DRP Interfaces (stableClk domain)
@@ -64,15 +72,7 @@ entity Caui4GtyIpWrapper is
       gtDrpEn       : in  slv(3 downto 0)        := (others => '0');
       gtDrpWe       : in  slv(3 downto 0)        := (others => '0');
       gtDrpDo       : out Slv16Array(3 downto 0);
-      gtDrpRdy      : out slv(3 downto 0);
-      -- GT FPGA Ports
-      gtRefClkP     : in  sl;
-      gtRefClkN     : in  sl;
-      gtRefClkOut   : out sl;
-      gtRxP         : in  slv(3 downto 0);
-      gtRxN         : in  slv(3 downto 0);
-      gtTxP         : out slv(3 downto 0);
-      gtTxN         : out slv(3 downto 0));
+      gtDrpRdy      : out slv(3 downto 0));
 end entity Caui4GtyIpWrapper;
 
 architecture mapping of Caui4GtyIpWrapper is
