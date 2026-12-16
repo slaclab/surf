@@ -231,6 +231,8 @@ its outgoing payload. This matches the clarification to the
 [RSSI specification](https://confluence.slac.stanford.edu/spaces/ppareg/pages/211782868/Reliable+SLAC+Streaming+Protocol+RSSI)
 and the existing SURF header generator and Rogue transmitter.
 
+SYN always requires three full eight-byte words, including both checksum bytes.
+
 A duplicate of the most recently accepted DATA segment does not rewrite the
 receive buffer or produce another application frame. Its ACK is still reported
 when the header, ACK window, and payload termination pass validation. This

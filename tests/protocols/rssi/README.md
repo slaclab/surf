@@ -75,9 +75,9 @@ forward progress without duplicate delivery.
 ## RX Frame Boundaries And Payload Limits
 
 The real-checksum cases in `test_RssiRxFsm.py` reject split and truncated SYNs,
-unexpected continuation SOF, and EOFE on each SYN word. They immediately send
-a valid SYN and DATA to check recovery without losing the next frame. Invalid
-SYNs must not publish parameters, initialize sequence state, or write payload.
+unexpected continuation SOF, and short `TKEEP` or EOFE on any SYN word. They
+immediately send a valid SYN and DATA to check recovery. Invalid SYNs must
+not publish parameters, initialize sequence state, or write payload.
 Adjacent ACKs must retain their own ACK numbers and checksum results.
 
 DATA limit cases use negotiated sizes of one, three and four words in a
@@ -86,8 +86,8 @@ without validating an ACK; no write may exceed the negotiated limit. The
 tests retain unread valid DATA during the malformed segment, then verify its
 contents and retry with an exact-limit payload and partial final `TKEEP`.
 
-`test_RssiCoreRx.py` checks that the server stays connected when a corrupt
-RST follows a valid ACK by zero to two idle clocks.
+`test_RssiCoreRx.py` checks that the server ignores a 22-byte SYN and stays
+connected when a corrupt RST follows a valid ACK by zero to two idle clocks.
 
 The injected-checksum and checksum-disabled scenarios remain separate from
 these wire-format cases. Run the leaf and core integration checks with:

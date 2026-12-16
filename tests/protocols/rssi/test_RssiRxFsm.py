@@ -23,7 +23,7 @@
 #   Tests vary checksum validity, unsupported flag combinations, SYN length,
 #   payload continuation, sequence numbers, and duplicate/out-of-order DATA.
 #   Real-checksum cases send adjacent ACKs, split/truncate SYN frames, inject
-#   continuation SOF, or EOFE, then follow with a valid SYN and DATA.
+#   continuation SOF, short TKEEP or EOFE, then follow with a valid SYN and DATA.
 #   Payload bounds cover 1/3/4-word negotiated limits in a four-word RAM,
 #   exact-limit partial final TKEEP, and one/two excess words on new/duplicate DATA.
 # - Checks: Valid in-order DATA must pulse `rxValidSeg_o`, update visible
@@ -850,7 +850,7 @@ async def adjacent_ack_headers_wire_test(dut, corrupt_second):
 @cocotb.test(timeout_time=20, timeout_unit="us")
 @cocotb.parametrize(boundary=[
     "split1", "split2", "truncate1", "truncate2", "restart1", "restart2",
-    "sof1", "sof2", "eofe0", "eofe1", "eofe2",
+    "sof1", "sof2", "eofe0", "eofe1", "eofe2", "keep0", "keep1", "keep2",
 ])
 async def syn_boundary_rejects_and_preserves_next_frame_wire_test(dut, boundary):
     tb = await TB.create(dut, connected=False)
@@ -871,6 +871,9 @@ async def syn_boundary_rejects_and_preserves_next_frame_wire_test(dut, boundary)
         beats = beats[:index]
     elif boundary.startswith("sof"):
         beats[index].sof = 1
+    elif boundary.startswith("keep"):
+        # Leave the checksum-valid bytes on the bus even in the masked lanes.
+        beats[index].keep = 0x3F
     else:
         beats[index].eofe = 1
 

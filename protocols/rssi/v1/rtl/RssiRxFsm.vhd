@@ -30,7 +30,7 @@
 --                       Increment txBufferAddr.
 --                       Register the received SeqN for acknowledgment.
 --
--- SYN parameters are staged until all three words pass checksum and frame
+-- SYN parameters are staged until all three full words pass checksum and frame
 -- boundary validation. A new SOF during an incomplete SYN is held until the
 -- parser restarts at that frame.
 -- DATA may carry BUSY for the peer's receive-side flow control. Duplicate
@@ -139,6 +139,7 @@ architecture rtl of RssiRxFsm is
    constant SSI_MASTER_INIT_C  : SsiMasterType := axis2SsiMaster(RSSI_AXIS_CONFIG_C, AXI_STREAM_MASTER_INIT_C);
    constant SSI_SLAVE_NOTRDY_C : SsiSlaveType  := axis2SsiSlave(RSSI_AXIS_CONFIG_C, AXI_STREAM_SLAVE_INIT_C, AXI_STREAM_CTRL_UNUSED_C);
    constant SSI_SLAVE_RDY_C    : SsiSlaveType  := axis2SsiSlave(RSSI_AXIS_CONFIG_C, AXI_STREAM_SLAVE_FORCE_C, AXI_STREAM_CTRL_UNUSED_C);
+   constant FULL_KEEP_C        : slv(RSSI_WORD_WIDTH_C-1 downto 0) := (others => '1');
 
    type TspStateType is (
       --
@@ -398,8 +399,9 @@ begin
                v.synParam.maxSegSize := r.headerData (15 downto 0);
 
                --
-               if (r.tspSsiMaster.eof = '1' or r.tspSsiMaster.eofe = '1') then
-                  -- A SYN must continue beyond its first word.
+               if (r.tspSsiMaster.keep(FULL_KEEP_C'range) /= FULL_KEEP_C or
+                   r.tspSsiMaster.eof = '1' or r.tspSsiMaster.eofe = '1') then
+                  -- A SYN must start with a complete, non-final word.
                   v.tspState := DROP_S;
                elsif (v.rxF.ack = '1' and v.rxAckN /= lastAckN_i) then
                   -- Acknowledgment not valid
@@ -493,9 +495,10 @@ begin
                      v.tspSsiSlave := SSI_SLAVE_NOTRDY_C;
                      v.chkStb      := '0';
                      v.tspState    := DROP_S;
-                  elsif (tspSsiMaster_i.eofe = '1') or
-                     (r.rxHeaderAddr = 0 and tspSsiMaster_i.eof = '1') then
-                     -- Word 1 cannot end the frame; no SYN word may carry EOFE.
+                  elsif (tspSsiMaster_i.keep(FULL_KEEP_C'range) /= FULL_KEEP_C or
+                         tspSsiMaster_i.eofe = '1' or
+                         (r.rxHeaderAddr = 0 and tspSsiMaster_i.eof = '1')) then
+                     -- Both continuation words must be complete, including the checksum.
                      v.chkStb   := '0';
                      v.tspState := DROP_S;
                   end if;

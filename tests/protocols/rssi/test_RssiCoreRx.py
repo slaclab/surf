@@ -17,10 +17,10 @@
 #   either application output.
 # - Stimulus: Negotiate SYN/SYN+ACK/ACK, send DATA+BUSY, duplicate DATA and sequence
 #   wrap, then close with unread payload and reopen with a different initial SEQ.
-#   Follow a valid ACK closely with a corrupt RST.
+#   Mask SYN checksum bytes and follow an ACK closely with a corrupt RST.
 # - Checks: Compare every delivered data word and framing field. No pre-test or
 #   post-reopen output drain is allowed: any unexpected payload is a failure.
-#   Check continued connection after a corrupt RST.
+#   Check SYN responses and continued connection after a corrupt RST.
 # - Timing: Real checksum bytes, ready/valid transport handshakes, bounded waits,
 #   and small windows. Timeout periods allow the directed peer to finish its work.
 
@@ -35,25 +35,31 @@ from tests.protocols.rssi.rssi_test_utils import (
 from tests.protocols.ssi.ssi_test_utils import SsiBeat, send_contiguous_frame, recv_frame_and_check
 
 
-async def send_header(tb, header):
+async def send_header(tb, header, *, last_keep=0xFF):
     words = stream_words_from_header(header)
     await send_contiguous_frame(tb.srv_tsp_input, [
-        SsiBeat(data=word, keep=0xFF, sof=int(i == 0), last=int(i == len(words) - 1))
+        SsiBeat(data=word, keep=last_keep if i == len(words) - 1 else 0xFF,
+                sof=int(i == 0), last=int(i == len(words) - 1))
         for i, word in enumerate(words)
     ], clk=tb.clk)
 
 
-async def open_server(tb, sequence):
-    params = RssiParams(max_outs_seg=4, max_seg_size=32, retrans_tout=256,
+def peer_syn(sequence, max_seg_size):
+    params = RssiParams(max_outs_seg=4, max_seg_size=max_seg_size, retrans_tout=256,
                         cumul_ack_tout=4, null_seg_tout=1024, max_retrans=2,
                         max_cum_ack=2, timeout_unit=6)
+    return build_syn_header(sequence=sequence, acknowledge=0, params=params)
+
+
+async def open_server(tb, sequence, *, max_seg_size=32):
     response = cocotb.start_soon(tb.recv_transport_frame(
         tb.srv_tsp_output, match=lambda header, beats: header.syn and header.ack))
     tb.dut.srvMTspTReady.value = 1
-    await send_header(tb, build_syn_header(sequence=sequence, acknowledge=0, params=params))
+    await send_header(tb, peer_syn(sequence, max_seg_size))
     beats = await response
     header = parse_header(b"".join(protocol_bytes_from_stream_word(beat.data) for beat in beats))
     assert header.acknowledge == sequence
+    assert header.params.max_seg_size == max_seg_size
     await send_header(tb, build_ack_header(sequence=(sequence + 1) & 0xFF,
                                           acknowledge=header.sequence))
     for _ in range(64):
@@ -82,6 +88,17 @@ async def receive_data(tb, payload):
                    int(i == len(payload) - 1), int(i == 0), 0)
                   for i, word in enumerate(payload)], timeout_cycles=256,
     )
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+async def short_syn_ignores_masked_checksum_test(dut):
+    tb = await TB.create(dut, start_loopbacks=False, direct_client_open=0)
+    dut.srvMTspTReady.value = 1
+    await send_header(tb, peer_syn(0x20, 32), last_keep=0x3F)
+    for _ in range(64):
+        await sample_after_tpd(tb.clk, propagation_time=2)
+        assert not int(dut.srvMTspTValid.value), "Server replied to a 22-byte SYN"
+    await open_server(tb, 0x40)
 
 
 @cocotb.test(timeout_time=30, timeout_unit="us")
