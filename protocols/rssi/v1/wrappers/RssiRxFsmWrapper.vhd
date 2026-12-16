@@ -81,7 +81,8 @@ entity RssiRxFsmWrapper is
       paramConnId_o      : out slv(31 downto 0);
       paramTimeoutUnit_o : out slv(7 downto 0);
       paramMaxOutofseq_o : out slv(7 downto 0);
-      payloadWrite_o     : out sl
+      payloadWrite_o     : out sl;
+      rxTailBytes_i      : in  slv(2 downto 0) := "000"
    );
 end entity RssiRxFsmWrapper;
 
@@ -181,6 +182,7 @@ begin
          connActive_i   => connActive_i,    -- [in]
          rxWindowSize_i => rxWindowSize_i,  -- [in]
          rxBufferSize_i => rxBufferSize_i,  -- [in]
+         rxTailBytes_i  => rxTailBytes_i,   -- [in]
          txWindowSize_i => txWindowSize_i,  -- [in]
          lastAckN_i     => lastAckN_i,      -- [in]
          rxSeqN_o       => rxSeqN_o,        -- [out]

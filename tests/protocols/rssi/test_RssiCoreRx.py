@@ -17,10 +17,11 @@
 #   either application output.
 # - Stimulus: Negotiate SYN/SYN+ACK/ACK, send DATA+BUSY, duplicate DATA and sequence
 #   wrap, then close with unread payload and reopen with a different initial SEQ.
-#   Mask SYN checksum bytes and follow an ACK closely with a corrupt RST.
+#   Mask SYN checksum bytes, follow an ACK closely with a corrupt RST, and send
+#   8/9/14/13 bytes against a 13-byte negotiated limit, retrying the rejected SEQ.
 # - Checks: Compare every delivered data word and framing field. No pre-test or
 #   post-reopen output drain is allowed: any unexpected payload is a failure.
-#   Check SYN responses and continued connection after a corrupt RST.
+#   Check SYN responses, cumulative ACKs, and continued connection after bad RST.
 # - Timing: Real checksum bytes, ready/valid transport handshakes, bounded waits,
 #   and small windows. Timeout periods allow the directed peer to finish its work.
 
@@ -69,12 +70,12 @@ async def open_server(tb, sequence, *, max_seg_size=32):
     raise AssertionError("Server did not open after valid peer handshake")
 
 
-async def send_data(tb, sequence, ack, payload, *, busy=False):
+async def send_data(tb, sequence, ack, payload, *, busy=False, last_keep=0x1F):
     header = stream_words_from_header(build_data_header(
         sequence=sequence, acknowledge=ack, busy=busy))[0]
     await send_contiguous_frame(tb.srv_tsp_input, [
         SsiBeat(data=header, keep=0xFF, sof=1, last=0),
-        *[SsiBeat(data=word, keep=0x1F if i == len(payload) - 1 else 0xFF,
+        *[SsiBeat(data=word, keep=last_keep if i == len(payload) - 1 else 0xFF,
                   sof=0, last=int(i == len(payload) - 1))
           for i, word in enumerate(payload)],
     ], clk=tb.clk)
@@ -121,6 +122,34 @@ async def ack_then_corrupt_reset_test(dut, gap):
         assert int(dut.srvConnected_o.value), f"Corrupt RST disconnected server at gap={gap}"
     await send_data(tb, 0x41, ack, [0xCAFE])
     await receive_data(tb, [0xCAFE])
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+async def negotiated_byte_limit_test(dut):
+    tb = await TB.create(dut, start_loopbacks=False, direct_client_open=0)
+    ack = await open_server(tb, 0x40, max_seg_size=13)
+    dut.srvMAppTReady.value = 1
+    for sequence, size in ((0x41, 8), (0x42, 9), (0x43, 14), (0x43, 13)):
+        payload = [0x123400 + size]
+        if size > 8:
+            payload.append(0x56)
+        last_keep = (1 << (size - 8)) - 1 if size > 8 else 0xFF
+        await send_data(tb, sequence, ack, payload, last_keep=last_keep)
+        received, acks = [], []
+        for _ in range(72):
+            await sample_after_tpd(tb.clk, propagation_time=2)
+            assert int(dut.srvConnected_o.value)
+            if int(dut.srvMAppTValid.value):
+                beat = tb.srv_sink.snapshot()
+                received.append((beat.data, beat.keep, beat.sof, beat.last, beat.eofe))
+            if int(dut.srvMTspTValid.value) and int(dut.srvMTspSof.value):
+                reply = parse_header(protocol_bytes_from_stream_word(int(dut.srvMTspTData.value)))
+                if reply.ack:
+                    acks.append(reply.acknowledge)
+        expected = [(word, last_keep if i == len(payload) - 1 else 0xFF,
+                     int(i == 0), int(i == len(payload) - 1), 0) for i, word in enumerate(payload)]
+        assert received == (expected if size <= 13 else []), f"Unexpected delivery for {size} bytes"
+        assert (sequence in acks) == (size <= 13), f"Unexpected ACKs for {size} bytes: {acks}"
 
 
 @cocotb.test()

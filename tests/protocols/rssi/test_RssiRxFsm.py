@@ -24,8 +24,8 @@
 #   payload continuation, sequence numbers, and duplicate/out-of-order DATA.
 #   Real-checksum cases send adjacent ACKs, split/truncate SYN frames, inject
 #   continuation SOF, short TKEEP or EOFE, then follow with a valid SYN and DATA.
-#   Payload bounds cover 1/3/4-word negotiated limits in a four-word RAM,
-#   exact-limit partial final TKEEP, and one/two excess words on new/duplicate DATA.
+#   Payload bounds cover 1/3/4 full words plus 0/1/5/7 bytes in a four-word
+#   RAM, partial final TKEEP, and excess bytes on new and duplicate DATA.
 # - Checks: Valid in-order DATA must pulse `rxValidSeg_o`, update visible
 #   sequence/ack/flag fields, and deliver exactly the expected application
 #   frame, including DATA+BUSY. Duplicates validate their ACK without RAM
@@ -99,6 +99,7 @@ class TB:
                 "connActive_i": int(connected),
                 "rxWindowSize_i": 4,
                 "rxBufferSize_i": 4,
+                "rxTailBytes_i": 0,
                 "txWindowSize_i": 4,
                 "lastAckN_i": 0,
                 "mAxisTReady": 0,
@@ -914,10 +915,13 @@ async def syn_boundary_rejects_and_preserves_next_frame_wire_test(dut, boundary)
 
 
 @cocotb.test(timeout_time=20, timeout_unit="us")
-@cocotb.parametrize(buffer_words=[1, 3, 4], duplicate=[False, True], excess=[1, 2])
-async def oversized_payload_rejects_before_write_or_ack_wire_test(dut, buffer_words, duplicate, excess):
+@cocotb.parametrize(buffer_words=[1, 3, 4], duplicate=[False, True], excess=[1, 2], tail=[0, 1, 5, 7])
+async def oversized_payload_rejects_before_write_or_ack_wire_test(dut, buffer_words, duplicate, excess, tail):
     tb = await TB.create(dut)
     dut.rxBufferSize_i.value = buffer_words
+    dut.rxTailBytes_i.value = tail
+    # A clamped word count at physical depth leaves no space for a tail.
+    available_tail = tail if buffer_words < 4 else 0
     header = stream_words_from_header(build_data_header(sequence=1, acknowledge=0))[0]
     await send_contiguous_frame(tb.source, [
         SsiBeat(data=header, keep=0xFF, sof=1, last=0),
@@ -932,6 +936,11 @@ async def oversized_payload_rejects_before_write_or_ack_wire_test(dut, buffer_wo
     beats = [SsiBeat(data=header, keep=0xFF, sof=1, last=0)]
     beats += [SsiBeat(data=0xBAD00000 + i, keep=0xFF, last=int(i == count - 1))
               for i in range(count)]
+    if excess == 1:
+        beats[-1].keep = (1 << (available_tail + 1)) - 1
+    elif available_tail:
+        # Even a fitting partial word must be final to use the tail space.
+        beats[-2].keep = (1 << available_tail) - 1
     monitor = cocotb.start_soon(capture_rx_activity(tb, ("rxValidSeg_o", "rxDropSeg_o", "payloadWrite_o")))
     await send_contiguous_frame(tb.source, beats, clk=tb.clk)
     samples = await monitor
@@ -947,8 +956,10 @@ async def oversized_payload_rejects_before_write_or_ack_wire_test(dut, buffer_wo
 
     # The next in-order sequence still fits exactly, including a partial tail.
     header = stream_words_from_header(build_data_header(sequence=2, acknowledge=1))[0]
-    payload = [SsiBeat(data=0xCAFE0000 + i, keep=0x0F if i == buffer_words - 1 else 0xFF,
-                       last=int(i == buffer_words - 1)) for i in range(buffer_words)]
+    count = buffer_words + int(available_tail > 0)
+    last_keep = (1 << available_tail) - 1 if available_tail else 0x0F
+    payload = [SsiBeat(data=0xCAFE0000 + i, keep=last_keep if i == count - 1 else 0xFF,
+                       last=int(i == count - 1)) for i in range(count)]
     await send_contiguous_frame(tb.source, [SsiBeat(data=header, keep=0xFF, sof=1, last=0), *payload], clk=tb.clk)
     await tb.wait_status_pulse("rxValidSeg_o")
     await recv_frame_and_check(

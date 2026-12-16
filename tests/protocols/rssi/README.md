@@ -80,14 +80,15 @@ immediately send a valid SYN and DATA to check recovery. Invalid SYNs must
 not publish parameters, initialize sequence state, or write payload.
 Adjacent ACKs must retain their own ACK numbers and checksum results.
 
-DATA limit cases use negotiated sizes of one, three and four words in a
-four-word RAM. New and duplicate DATA with one or two excess words must drop
-without validating an ACK; no write may exceed the negotiated limit. The
-tests retain unread valid DATA during the malformed segment, then verify its
-contents and retry with an exact-limit payload and partial final `TKEEP`.
+DATA limit cases use one, three and four full words plus 0, 1, 5 or 7 bytes
+in a four-word RAM. Oversized new and duplicate DATA must drop without
+validating an ACK or writing past the negotiated or physical limit. The tests
+retain unread DATA, verify its contents and retry with a partial final word.
 
 `test_RssiCoreRx.py` checks that the server ignores a 22-byte SYN and stays
 connected when a corrupt RST follows a valid ACK by zero to two idle clocks.
+With a negotiated 13-byte limit, it checks delivery and cumulative ACKs for
+8 and 9 bytes, rejection of 14 bytes and a 13-byte retry with the same SEQ.
 
 The injected-checksum and checksum-disabled scenarios remain separate from
 these wire-format cases. Run the leaf and core integration checks with:

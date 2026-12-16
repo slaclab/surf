@@ -129,8 +129,11 @@ entity RssiRxFsm is
 
       -- SSI Application side interface OUT
       appSsiMaster_o : out SsiMasterType;
-      appSsiSlave_i  : in  SsiSlaveType
-      );
+      appSsiSlave_i  : in  SsiSlaveType;
+
+      -- Negotiated bytes beyond the complete words in rxBufferSize_i
+      rxTailBytes_i : in slv(2 downto 0) := "000"
+   );
 end entity RssiRxFsm;
 
 architecture rtl of RssiRxFsm is
@@ -296,10 +299,11 @@ begin
 
    -----------------------------------------------------------------------------------------------
    comb : process (appSsiSlave_i, chksumValid_i, connActive_i, lastAckN_i, r,
-                   rdBuffData_i, rst_i, rxBufferSize_i, rxWindowSize_i,
+                   rdBuffData_i, rst_i, rxBufferSize_i, rxTailBytes_i, rxWindowSize_i,
                    s_chksumOk, tspSsiMaster_i, txWindowSize_i) is
 
-      variable v : RegType;
+      variable v        : RegType;
+      variable tailFits : boolean;
 
    begin
       v := r;
@@ -582,12 +586,17 @@ begin
             -- Ready to receive further header data
             v.tspSsiSlave := SSI_SLAVE_RDY_C;
 
-            -- Check the next zero-based address before writing or accepting EOF.
-            -- rxBufferSize_i is a word count and never exceeds the physical RAM.
+            -- Only a final partial word may follow the negotiated full words.
+            -- Check physical depth independently in case the word count was clamped.
             v.segmentWe := '0';
             if (tspSsiMaster_i.valid = '1') then
                v.rxSegmentAddr := r.rxSegmentAddr + 1;
-               if (v.rxSegmentAddr >= rxBufferSize_i) then
+               -- RSSI uses contiguous TKEEP masks starting at byte zero.
+               tailFits := (v.rxSegmentAddr = rxBufferSize_i and
+                            tspSsiMaster_i.eof = '1' and tspSsiMaster_i.keep(0) = '1' and
+                            tspSsiMaster_i.keep(FULL_KEEP_C'range) <= genTKeep(rxTailBytes_i)(FULL_KEEP_C'range));
+               if (v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G) = '1' or
+                   (v.rxSegmentAddr >= rxBufferSize_i and not tailFits)) then
                   -- An oversized duplicate must not validate its ACK either.
                   v.tspState := DROP_S;
                else

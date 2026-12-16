@@ -231,7 +231,11 @@ its outgoing payload. This matches the clarification to the
 [RSSI specification](https://confluence.slac.stanford.edu/spaces/ppareg/pages/211782868/Reliable+SLAC+Streaming+Protocol+RSSI)
 and the existing SURF header generator and Rogue transmitter.
 
-SYN always requires three full eight-byte words, including both checksum bytes.
+RX enforces the negotiated DATA payload limit in bytes. With a 13-byte
+limit, a full eight-byte word can be followed by up to five valid bytes
+on the final word. The receiver uses `TKEEP` to check that word and drops
+oversized DATA without accepting its ACK. SYN always requires three full
+eight-byte words, including both checksum bytes.
 
 A duplicate of the most recently accepted DATA segment does not rewrite the
 receive buffer or produce another application frame. Its ACK is still reported
