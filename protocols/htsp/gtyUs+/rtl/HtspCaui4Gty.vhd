@@ -48,7 +48,10 @@ entity HtspCaui4Gty is
       TX_POST_CURSOR_G      : Slv5Array(3 downto 0)       := (others => "00011");
       -- AXI-Lite Settings
       AXIL_WRITE_EN_G       : boolean                     := false;  -- Set to false when on remote end of a link
-      AXIL_CLK_FREQ_G       : real                        := 156.25E+6);
+      AXIL_CLK_FREQ_G       : real                        := 156.25E+6;
+      -- DRP Settings
+      DRP_EN_G              : boolean                     := false;
+      AXIL_BASE_ADDR_G      : slv(31 downto 0)            := x"0000_0000");
    port (
       -- Stable Clock and Reset
       stableClk       : in  sl;         -- GT needs a stable clock to "boot up"
@@ -115,6 +118,56 @@ architecture mapping of HtspCaui4Gty is
 
    signal rxFecCorInc   : sl;
    signal rxFecUnCorInc : sl;
+
+   -- DRP signals
+   signal gtDrpAddr      : Slv10Array(3 downto 0) := (others => (others => '0'));
+   signal gtDrpDi        : Slv16Array(3 downto 0) := (others => (others => '0'));
+   signal gtDrpDo        : Slv16Array(3 downto 0) := (others => (others => '0'));
+   signal gtDrpEn        : slv(3 downto 0)        := (others => '0');
+   signal gtDrpWe        : slv(3 downto 0)        := (others => '0');
+   signal gtDrpRdy       : slv(3 downto 0)        := (others => '0');
+   signal common0DrpAddr : slv(15 downto 0)       := (others => '0');
+   signal common0DrpDi   : slv(15 downto 0)       := (others => '0');
+   signal common0DrpDo   : slv(15 downto 0)       := (others => '0');
+   signal common0DrpEn   : sl                     := '0';
+   signal common0DrpWe   : sl                     := '0';
+   signal common0DrpRdy  : sl                     := '0';
+   signal coreDrpAddr    : slv(9 downto 0)        := (others => '0');  -- Upper 2 bits always '0' (ADDR_WIDTH_G=8)
+   signal coreDrpDi      : slv(15 downto 0)       := (others => '0');
+   signal coreDrpDo      : slv(15 downto 0)       := (others => '0');
+   signal coreDrpEn      : sl                     := '0';
+   signal coreDrpWe      : sl                     := '0';
+   signal coreDrpRdy     : sl                     := '0';
+
+   -- AXI-Lite signals for HtspCore (intermediated when DRP_EN_G=true)
+   signal coreAxilReadMaster  : AxiLiteReadMasterType  := AXI_LITE_READ_MASTER_INIT_C;
+   signal coreAxilReadSlave   : AxiLiteReadSlaveType   := AXI_LITE_READ_SLAVE_EMPTY_DECERR_C;
+   signal coreAxilWriteMaster : AxiLiteWriteMasterType := AXI_LITE_WRITE_MASTER_INIT_C;
+   signal coreAxilWriteSlave  : AxiLiteWriteSlaveType  := AXI_LITE_WRITE_SLAVE_EMPTY_DECERR_C;
+
+   -- Eye scan reset signal
+   signal gtEyeScanReset    : slv(3 downto 0) := (others => '0');
+   signal eyeScanCtrlRegOut : slv(31 downto 0) := (others => '0');
+
+   -- Internal crossbar signals (used when DRP_EN_G=true)
+   constant DRP_NUM_AXIL_C : natural := 8;
+   constant DRP_AXIL_CFG_C : AxiLiteCrossbarMasterConfigArray(DRP_NUM_AXIL_C-1 downto 0) := (
+      0 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "000" & x"000", addrBits => 13, connectivity => x"FFFF"),  -- HtspCore (8KB)
+      1 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "010" & x"000", addrBits => 12, connectivity => x"FFFF"),  -- GT0 DRP
+      2 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "011" & x"000", addrBits => 12, connectivity => x"FFFF"),  -- GT1 DRP
+      3 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "100" & x"000", addrBits => 12, connectivity => x"FFFF"),  -- GT2 DRP
+      4 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "101" & x"000", addrBits => 12, connectivity => x"FFFF"),  -- GT3 DRP
+      5 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "110" & x"000", addrBits => 12, connectivity => x"FFFF"),  -- Common0 DRP
+      6 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "11100" & "0000000000", addrBits => 10, connectivity => x"FFFF"),  -- Core DRP (1KB) @ 0x7000
+      7 => (baseAddr => AXIL_BASE_ADDR_G(31 downto 15) & "11101" & "0000000000", addrBits => 10, connectivity => x"FFFF")); -- Eye Scan Ctrl (1KB) @ 0x7400
+
+   signal drpAxilWriteMasters : AxiLiteWriteMasterArray(DRP_NUM_AXIL_C-1 downto 0) := (others => AXI_LITE_WRITE_MASTER_INIT_C);
+   signal drpAxilWriteSlaves  : AxiLiteWriteSlaveArray(DRP_NUM_AXIL_C-1 downto 0)  := (others => AXI_LITE_WRITE_SLAVE_EMPTY_SLVERR_C);
+   signal drpAxilReadMasters  : AxiLiteReadMasterArray(DRP_NUM_AXIL_C-1 downto 0)  := (others => AXI_LITE_READ_MASTER_INIT_C);
+   signal drpAxilReadSlaves   : AxiLiteReadSlaveArray(DRP_NUM_AXIL_C-1 downto 0)   := (others => AXI_LITE_READ_SLAVE_EMPTY_SLVERR_C);
+
+   -- Intermediate common0 DRP address (10-bit from bridge, zero-extended to 16-bit)
+   signal common0DrpAddrBridge : slv(9 downto 0) := (others => '0');
 
 begin
 
@@ -186,10 +239,139 @@ begin
             -- AXI-Lite Register Interface (axilClk domain)
             axilClk         => axilClk,
             axilRst         => axilRst,
-            axilReadMaster  => axilReadMaster,
-            axilReadSlave   => axilReadSlave,
-            axilWriteMaster => axilWriteMaster,
-            axilWriteSlave  => axilWriteSlave);
+            axilReadMaster  => coreAxilReadMaster,
+            axilReadSlave   => coreAxilReadSlave,
+            axilWriteMaster => coreAxilWriteMaster,
+            axilWriteSlave  => coreAxilWriteSlave);
+
+      ----------------------------------------
+      -- DRP AXI-Lite Crossbar and Bridges
+      ----------------------------------------
+      GEN_DRP : if (DRP_EN_G) generate
+
+         U_DRP_XBAR : entity surf.AxiLiteCrossbar
+            generic map (
+               TPD_G              => TPD_G,
+               NUM_SLAVE_SLOTS_G  => 1,
+               NUM_MASTER_SLOTS_G => DRP_NUM_AXIL_C,
+               MASTERS_CONFIG_G   => DRP_AXIL_CFG_C)
+            port map (
+               axiClk              => axilClk,
+               axiClkRst           => axilRst,
+               sAxiWriteMasters(0) => axilWriteMaster,
+               sAxiWriteSlaves(0)  => axilWriteSlave,
+               sAxiReadMasters(0)  => axilReadMaster,
+               sAxiReadSlaves(0)   => axilReadSlave,
+               mAxiWriteMasters    => drpAxilWriteMasters,
+               mAxiWriteSlaves     => drpAxilWriteSlaves,
+               mAxiReadMasters     => drpAxilReadMasters,
+               mAxiReadSlaves      => drpAxilReadSlaves);
+
+         -- Slot 0: HtspCore
+         coreAxilReadMaster            <= drpAxilReadMasters(0);
+         drpAxilReadSlaves(0)          <= coreAxilReadSlave;
+         coreAxilWriteMaster           <= drpAxilWriteMasters(0);
+         drpAxilWriteSlaves(0)         <= coreAxilWriteSlave;
+
+         -- Slots 1-4: GT Lane DRP Bridges
+         GEN_GT_DRP : for i in 3 downto 0 generate
+            U_GtDrp : entity surf.AxiLiteToDrp
+               generic map (
+                  TPD_G        => TPD_G,
+                  COMMON_CLK_G => false,
+                  ADDR_WIDTH_G => 10,
+                  DATA_WIDTH_G => 16)
+               port map (
+                  axilClk         => axilClk,
+                  axilRst         => axilRst,
+                  axilReadMaster  => drpAxilReadMasters(i+1),
+                  axilReadSlave   => drpAxilReadSlaves(i+1),
+                  axilWriteMaster => drpAxilWriteMasters(i+1),
+                  axilWriteSlave  => drpAxilWriteSlaves(i+1),
+                  drpClk          => stableClk,
+                  drpRst          => stableRst,
+                  drpRdy          => gtDrpRdy(i),
+                  drpEn           => gtDrpEn(i),
+                  drpWe           => gtDrpWe(i),
+                  drpAddr         => gtDrpAddr(i),
+                  drpDi           => gtDrpDi(i),
+                  drpDo           => gtDrpDo(i));
+         end generate;
+
+         -- Slot 5: Common Block DRP Bridge
+         common0DrpAddr <= "000000" & common0DrpAddrBridge;
+
+         U_Common0Drp : entity surf.AxiLiteToDrp
+            generic map (
+               TPD_G        => TPD_G,
+               COMMON_CLK_G => false,
+               ADDR_WIDTH_G => 10,
+               DATA_WIDTH_G => 16)
+            port map (
+               axilClk         => axilClk,
+               axilRst         => axilRst,
+               axilReadMaster  => drpAxilReadMasters(5),
+               axilReadSlave   => drpAxilReadSlaves(5),
+               axilWriteMaster => drpAxilWriteMasters(5),
+               axilWriteSlave  => drpAxilWriteSlaves(5),
+               drpClk          => stableClk,
+               drpRst          => stableRst,
+               drpRdy          => common0DrpRdy,
+               drpEn           => common0DrpEn,
+               drpWe           => common0DrpWe,
+               drpAddr         => common0DrpAddrBridge,
+               drpDi           => common0DrpDi,
+               drpDo           => common0DrpDo);
+
+         -- Slot 6: Core DRP Bridge (1KB, ADDR_WIDTH_G=8 = 256 DRP words)
+         U_CoreDrp : entity surf.AxiLiteToDrp
+            generic map (
+               TPD_G        => TPD_G,
+               COMMON_CLK_G => false,
+               ADDR_WIDTH_G => 8,
+               DATA_WIDTH_G => 16)
+            port map (
+               axilClk         => axilClk,
+               axilRst         => axilRst,
+               axilReadMaster  => drpAxilReadMasters(6),
+               axilReadSlave   => drpAxilReadSlaves(6),
+               axilWriteMaster => drpAxilWriteMasters(6),
+               axilWriteSlave  => drpAxilWriteSlaves(6),
+               drpClk          => stableClk,
+               drpRst          => stableRst,
+               drpRdy          => coreDrpRdy,
+               drpEn           => coreDrpEn,
+               drpWe           => coreDrpWe,
+               drpAddr         => coreDrpAddr(7 downto 0),
+               drpDi           => coreDrpDi,
+               drpDo           => coreDrpDo);
+
+         -- Slot 7: Eye Scan Control Register
+         gtEyeScanReset <= eyeScanCtrlRegOut(3 downto 0);
+
+         U_EyeScanCtrl : entity surf.AxiLiteRegs
+            generic map (
+               TPD_G           => TPD_G,
+               NUM_WRITE_REG_G => 1,
+               NUM_READ_REG_G  => 1)
+            port map (
+               axiClk             => axilClk,
+               axiClkRst          => axilRst,
+               axiReadMaster      => drpAxilReadMasters(7),
+               axiReadSlave       => drpAxilReadSlaves(7),
+               axiWriteMaster     => drpAxilWriteMasters(7),
+               axiWriteSlave      => drpAxilWriteSlaves(7),
+               writeRegister(0)   => eyeScanCtrlRegOut,
+               readRegister(0)    => eyeScanCtrlRegOut);
+
+      end generate GEN_DRP;
+
+      NO_DRP : if (not DRP_EN_G) generate
+         coreAxilReadMaster  <= axilReadMaster;
+         axilReadSlave       <= coreAxilReadSlave;
+         coreAxilWriteMaster <= axilWriteMaster;
+         axilWriteSlave      <= coreAxilWriteSlave;
+      end generate NO_DRP;
 
       --------------------------
       -- Help with making timing
@@ -213,34 +395,57 @@ begin
             SIM_SPEEDUP_G      => SIM_SPEEDUP_G)
          port map (
             -- Stable Clock and Reset Reference
-            stableClk     => stableClk,
-            stableRst     => stableReset,
+            stableClk      => stableClk,
+            stableRst      => stableReset,
             -- PHY Clock and Reset
-            phyClk        => phyClk,
-            phyRst        => phyRst,
+            phyClk         => phyClk,
+            phyRst         => phyRst,
             -- Rx PHY Interface
-            phyRxMaster   => phyRxMaster,
+            phyRxMaster    => phyRxMaster,
             -- Tx PHY Interface
-            phyTxMaster   => phyTxMaster,
-            phyTxSlave    => phyTxSlave,
+            phyTxMaster    => phyTxMaster,
+            phyTxSlave     => phyTxSlave,
             -- Misc Debug Interfaces
-            phyReady      => phyReady,
-            rxFecCorInc   => rxFecCorInc,
-            rxFecUnCorInc => rxFecUnCorInc,
-            loopback      => loopback,
-            rxPolarity    => rxPolarity,
-            txPolarity    => txPolarity,
-            txDiffCtrl    => txDiffCtrl,
-            txPreCursor   => txPreCursor,
-            txPostCursor  => txPostCursor,
+            phyReady       => phyReady,
+            rxFecCorInc    => rxFecCorInc,
+            rxFecUnCorInc  => rxFecUnCorInc,
+            loopback       => loopback,
+            rxPolarity     => rxPolarity,
+            txPolarity     => txPolarity,
+            txDiffCtrl     => txDiffCtrl,
+            txPreCursor    => txPreCursor,
+            txPostCursor   => txPostCursor,
+            -- GT Eye Scan Reset
+            gtEyeScanReset => gtEyeScanReset,
+            -- GT Lane DRP
+            gtDrpAddr      => gtDrpAddr,
+            gtDrpDi        => gtDrpDi,
+            gtDrpEn        => gtDrpEn,
+            gtDrpWe        => gtDrpWe,
+            gtDrpDo        => gtDrpDo,
+            gtDrpRdy       => gtDrpRdy,
+            -- Common Block DRP
+            common0DrpAddr => common0DrpAddr,
+            common0DrpDi   => common0DrpDi,
+            common0DrpEn   => common0DrpEn,
+            common0DrpWe   => common0DrpWe,
+            common0DrpDo   => common0DrpDo,
+            common0DrpRdy  => common0DrpRdy,
+            -- Core DRP
+            coreDrpAddr    => coreDrpAddr,
+            coreDrpDi      => coreDrpDi,
+            coreDrpEn      => coreDrpEn,
+            coreDrpWe      => coreDrpWe,
+            coreDrpDo      => coreDrpDo,
+            coreDrpRdy     => coreDrpRdy,
             -- GT Ports
-            gtRefClkP     => gtRefClkP,
-            gtRefClkN     => gtRefClkN,
-            gtRefClkOut   => gtRefClkOut,
-            gtRxP         => gtRxP,
-            gtRxN         => gtRxN,
-            gtTxP         => gtTxP,
-            gtTxN         => gtTxN);
+            gtRefClkP      => gtRefClkP,
+            gtRefClkN      => gtRefClkN,
+            gtRefClkOut    => gtRefClkOut,
+            gtRxP          => gtRxP,
+            gtRxN          => gtRxN,
+            gtTxP          => gtTxP,
+            gtTxN          => gtTxN);
 
    end generate REAL_HTSP;
 
