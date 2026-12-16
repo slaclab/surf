@@ -72,8 +72,9 @@ class AxiLiteRingBuffer(pr.Device):
 
         @self.command(
             value       = 0,
-            description = 'Print samples oldest first. Dump(n) prints up to n samples for n > 0. '
-                          'Use Dump(0) to print all mapped samples even if PyRogue remembers a previous limit.',
+            description = 'Dump() prints all captured samples, oldest first, up to the register map limit of 1,023. '
+                          'For positive n, Dump(n) limits output to the oldest n samples. '
+                          'Dump(0) explicitly requests the full buffer.',
         )
         def Dump(arg):
             mask  = (1<<self._datawidth)-1
