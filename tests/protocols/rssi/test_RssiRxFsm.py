@@ -22,8 +22,8 @@
 #   ACK, DATA, NULL, RST, and SYN headers plus payload words where applicable.
 #   Tests vary checksum validity, unsupported flag combinations, SYN length,
 #   payload continuation, sequence numbers, and duplicate/out-of-order DATA.
-#   Real-checksum cases split/truncate SYN frames, inject continuation SOF or
-#   EOFE on each word, and follow immediately with a valid SYN and DATA.
+#   Real-checksum cases send adjacent ACKs, split/truncate SYN frames, inject
+#   continuation SOF, or EOFE, then follow with a valid SYN and DATA.
 #   Payload bounds cover 1/3/4-word negotiated limits in a four-word RAM,
 #   exact-limit partial final TKEEP, and one/two excess words on new/duplicate DATA.
 # - Checks: Valid in-order DATA must pulse `rxValidSeg_o`, update visible
@@ -828,6 +828,23 @@ async def capture_rx_activity(tb, fields, *, cycles=96):
         await sample_after_tpd(tb.clk, propagation_time=2)
         samples.append({name: int(getattr(tb.dut, name).value) for name in fields})
     return samples
+
+
+@cocotb.test(timeout_time=20, timeout_unit="us")
+@cocotb.parametrize(corrupt_second=[False, True])
+async def adjacent_ack_headers_wire_test(dut, corrupt_second):
+    tb = await TB.create(dut)
+    beats = [SsiBeat(data=stream_words_from_header(build_ack_header(sequence=0, acknowledge=n))[0],
+                     keep=0xFF, sof=1, last=1) for n in (1, 2)]
+    if corrupt_second:
+        beats[1].data ^= 1 << 56
+    monitor = cocotb.start_soon(capture_rx_activity(tb, (
+        "rxValidSeg_o", "rxDropSeg_o", "rxFlagAck_o", "rxAckN_o"), cycles=32))
+    await send_contiguous_frame(tb.source, beats, clk=tb.clk)
+    samples = await monitor
+    acks = [(s["rxFlagAck_o"], s["rxAckN_o"]) for s in samples if s["rxValidSeg_o"]]
+    assert acks == ([(1, 1)] if corrupt_second else [(1, 1), (1, 2)])
+    assert sum(s["rxDropSeg_o"] for s in samples) == int(corrupt_second)
 
 
 @cocotb.test(timeout_time=20, timeout_unit="us")

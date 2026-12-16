@@ -172,7 +172,6 @@ architecture rtl of RssiRxFsm is
       rxBufferAddr  : slv(WINDOW_ADDR_SIZE_G-1 downto 0);
       --
       segmentWe     : sl;
-      segmentData   : slv(RSSI_WORD_WIDTH_C*8-1 downto 0);
       duplicateData : sl;
 
       -- Packet flags
@@ -235,8 +234,7 @@ architecture rtl of RssiRxFsm is
       rxBufferAddr  => (others => '0'),
 
       --
-      segmentWe   => '0',
-      segmentData => (others => '0'),
+      segmentWe     => '0',
       duplicateData => '0',
 
       -- Packet flags
@@ -315,9 +313,6 @@ begin
       -- - increment in order received SeqN
       ------------------------------------------------------------
 
-      -- Pipeline the transport master
-      v.tspSsiMaster := tspSsiMaster_i;
-      v.headerData   := endianSwap64(tspSsiMaster_i.data(63 downto 0));
       case r.tspState is
          ----------------------------------------------------------------------
          when WAIT_SOF_S =>
@@ -689,6 +684,16 @@ begin
       end case;
 
       ------------------------------------------------------------
+      -- Capture the same beat that generated the checksum or RAM write strobe.
+      -- CHECK_S stalls the input while the preceding header is being checked.
+      -- A pending SOF must not replace that header's flags or sequence numbers.
+      v.tspSsiMaster.valid := '0';
+      if (v.tspSsiSlave.ready = '1' and tspSsiMaster_i.valid = '1') then
+         v.tspSsiMaster := tspSsiMaster_i;
+         v.headerData   := endianSwap64(tspSsiMaster_i.data(63 downto 0));
+      end if;
+
+      ------------------------------------------------------------
       -- TX Application side FSM:
       -- Transmit the segments in correct order
       -- Check the buffer if the next slot is available and send the buffer to APP
@@ -870,10 +875,6 @@ begin
          v.rxLastSeqN    := r.inOrderSeqN;
       end if;
 
-      if (v.segmentWe = '1') then
-         v.segmentData := tspSsiMaster_i.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
-      end if;
-
       -- Combinatorial outputs before the reset
       rdBuffAddr_o  <= v.txBufferAddr & v.txSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0);
       -- Transport side SSI output
@@ -890,11 +891,7 @@ begin
       -- Write and read ports
       wrBuffAddr_o <= r.rxBufferAddr & r.rxSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0);
       wrBuffWe_o   <= r.segmentWe;
-      if r.segmentWe = '1' then
-         wrBuffData_o <= r.segmentData;
-      else
-         wrBuffData_o <= r.tspSsiMaster.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
-      end if;
+      wrBuffData_o <= r.tspSsiMaster.data(RSSI_WORD_WIDTH_C*8-1 downto 0);
 
       -- Assign outputs
       rxFlags_o      <= r.rxF;

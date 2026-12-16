@@ -17,17 +17,19 @@
 #   either application output.
 # - Stimulus: Negotiate SYN/SYN+ACK/ACK, send DATA+BUSY, duplicate DATA and sequence
 #   wrap, then close with unread payload and reopen with a different initial SEQ.
+#   Follow a valid ACK closely with a corrupt RST.
 # - Checks: Compare every delivered data word and framing field. No pre-test or
 #   post-reopen output drain is allowed: any unexpected payload is a failure.
+#   Check continued connection after a corrupt RST.
 # - Timing: Real checksum bytes, ready/valid transport handshakes, bounded waits,
 #   and small windows. Timeout periods allow the directed peer to finish its work.
 
 import cocotb
 
-from tests.common.regression_utils import run_surf_vhdl_test
+from tests.common.regression_utils import run_surf_vhdl_test, sample_after_tpd
 from tests.protocols.rssi.test_RssiCore import TB
 from tests.protocols.rssi.rssi_test_utils import (
-    RssiParams, build_syn_header, build_ack_header, build_data_header,
+    RssiParams, build_syn_header, build_ack_header, build_data_header, build_rst_header,
     stream_words_from_header, protocol_bytes_from_stream_word, parse_header,
 )
 from tests.protocols.ssi.ssi_test_utils import SsiBeat, send_contiguous_frame, recv_frame_and_check
@@ -80,6 +82,28 @@ async def receive_data(tb, payload):
                    int(i == len(payload) - 1), int(i == 0), 0)
                   for i, word in enumerate(payload)], timeout_cycles=256,
     )
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+@cocotb.parametrize(gap=[0, 1, 2])
+async def ack_then_corrupt_reset_test(dut, gap):
+    tb = await TB.create(dut, start_loopbacks=False, direct_client_open=0)
+    ack = await open_server(tb, 0x40)
+    await tb.cycle(10)
+    first = stream_words_from_header(build_ack_header(sequence=0x41, acknowledge=ack))[0]
+    second = stream_words_from_header(build_rst_header(sequence=0x41, acknowledge=ack))[0] ^ (1 << 56)
+    beats = [SsiBeat(data=w, keep=0xFF, sof=1, last=1) for w in (first, second)]
+    if gap:
+        await send_contiguous_frame(tb.srv_tsp_input, beats[:1], clk=tb.clk)
+        await tb.cycle(gap)
+        await send_contiguous_frame(tb.srv_tsp_input, beats[1:], clk=tb.clk)
+    else:
+        await send_contiguous_frame(tb.srv_tsp_input, beats, clk=tb.clk)
+    for _ in range(64):
+        await sample_after_tpd(tb.clk, propagation_time=2)
+        assert int(dut.srvConnected_o.value), f"Corrupt RST disconnected server at gap={gap}"
+    await send_data(tb, 0x41, ack, [0xCAFE])
+    await receive_data(tb, [0xCAFE])
 
 
 @cocotb.test()
