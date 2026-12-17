@@ -87,6 +87,11 @@ entity RssiTxFsm is
       sndResend_i : in sl;
       sndNull_i   : in sl;
 
+      -- Additional retries per retained entry; BUSY is validated by RX.
+      maxRetrans_i     : in  slv(7 downto 0);
+      remoteBusy_i     : in  sl;
+      retryExhausted_o : out sl;
+
       -- Window buff size (Depends on the number of outstanding segments)
       windowSize_i : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
       bufferSize_i : in integer range 1 to 2 ** (SEGMENT_ADDR_SIZE_G);
@@ -208,6 +213,9 @@ architecture rtl of RssiTxFsm is
    type RegType is record
       -- Buffer window handling and acknowledgment control
       -----------------------------------------
+      -- Counts advance only when a retry header is emitted.
+      retryCount     : Slv8Array(0 to 2 ** WINDOW_ADDR_SIZE_G-1);
+      retryExhausted : sl;
       windowArray    : WindowTypeArray(0 to 2 ** WINDOW_ADDR_SIZE_G-1);
       firstUnackAddr : slv(WINDOW_ADDR_SIZE_G-1 downto 0);
       nextSentAddr   : slv(WINDOW_ADDR_SIZE_G-1 downto 0);
@@ -287,6 +295,8 @@ architecture rtl of RssiTxFsm is
       -- Buffer window handling and acknowledgment control
       -----------------------------------------
       -- Window control
+      retryCount     => (others => (others => '0')),
+      retryExhausted => '0',
       firstUnackAddr => (others => '0'),
       lastSentAddr   => (others => '0'),
       nextSentAddr   => (others => '0'),
@@ -382,6 +392,7 @@ begin
                    initSeqN_i, injectFault_i, r, rdBuffData_i, rdHeaderData_i,
                    rst_i, s_corruptHeader, s_headerAndChksum, sndAck_i,
                    sndNull_i, sndResend_i, sndRst_i, sndSyn_i, tspSsiSlave_i,
+                   maxRetrans_i, remoteBusy_i,
                    windowSize_i) is
 
       variable v        : RegType;
@@ -424,6 +435,7 @@ begin
          v.windowArray(conv_integer(r.nextSentAddr)).seqN     := r.nextSeqN;
          v.windowArray(conv_integer(r.nextSentAddr)).segType  := r.rstH & r.nullH & r.dataH;
          v.windowArray(conv_integer(r.nextSentAddr)).occupied := '1';
+         v.retryCount(conv_integer(r.nextSentAddr))           := (others => '0');
 
          -- Update last sent address when new segment is being sent
          v.lastSentAddr := r.nextSentAddr;
@@ -787,6 +799,8 @@ begin
          v.bufferFull     := REG_INIT_C.bufferFull;
          v.bufferEmpty    := REG_INIT_C.bufferEmpty;
          v.windowArray    := REG_INIT_C.windowArray;
+         v.retryCount     := REG_INIT_C.retryCount;
+         v.retryExhausted := '0';
 
          v.lastAckSeqN := initSeqN_i;
 
@@ -915,7 +929,7 @@ begin
             elsif (r.sndData = '1') and (r.bufferFull = '0') then
                v.ackSndData := '1';
                v.tspState   := DATA_WE_S;
-            elsif (sndResend_i = '1' and r.bufferEmpty = '0') then
+            elsif (sndResend_i = '1' and r.bufferEmpty = '0' and remoteBusy_i = '0' and r.retryExhausted = '0') then
                v.tspState := RESEND_INIT_S;
             elsif (sndAck_i = '1') then
                v.tspState := ACK_H_S;
@@ -1476,7 +1490,13 @@ begin
             -- Next state condition
             -- Frame size is one word
             -- Wait for checksum ready
-            if (chksumValid_i = '1' and tspSsiSlave_i.pause = '0') then
+            if (connActive_i = '0') then
+               v.tspSsiMaster := SSI_MASTER_INIT_C;
+               v.chkEn        := '0';
+               v.chkStb       := '0';
+               v.tspState     := CONN_S;
+            elsif (chksumValid_i = '1' and tspSsiSlave_i.pause = '0') then
+               v.retryCount(conv_integer(r.txBufferAddr)) := r.retryCount(conv_integer(r.txBufferAddr)) + 1;
                v.tspSsiMaster.sof   := '1';
                v.tspSsiMaster.valid := '1';
                v.tspSsiMaster.strb  := (others => '1');
@@ -1618,6 +1638,23 @@ begin
       ----------------------------------------------------------------------
       end case;
 
+      -- Decide whether to start a retry before asserting its header strobes.
+      -- The monitor accounts for the ACK snapshot during header construction;
+      -- a committed header must finish even if BUSY or an ACK arrives later.
+      -- Apply this to both the first entry and subsequent go-back-N entries.
+      if (v.tspState = RESEND_H_S and r.tspState /= RESEND_H_S) then
+         if (connActive_i = '0' or remoteBusy_i = '1') then
+            v.tspState := CONN_S;
+         elsif (v.windowArray(conv_integer(v.txBufferAddr)).occupied = '0') then
+            v.tspState := RESEND_PP_S;
+         elsif (v.retryCount(conv_integer(v.txBufferAddr)) >= maxRetrans_i) then
+            -- The final legal retry had its response interval. Do not build
+            -- another header or retire ACK progress on an untransmitted frame.
+            v.retryExhausted := '1';
+            v.tspState       := CONN_S;
+         end if;
+      end if;
+
       -- Combinatorial outputs before the reset
       appSsiSlave_o  <= v.appSsiSlave;
       -- TSP side
@@ -1641,8 +1678,9 @@ begin
       wrBuffWe_o   <= r.rxSegmentWe;
 
       -- Errors
-      ackErr_o <= r.ackErr;
-      lenErr_o <= r.lenErr;
+      ackErr_o         <= r.ackErr;
+      lenErr_o         <= r.lenErr;
+      retryExhausted_o <= r.retryExhausted;
 
       --
       bufferEmpty_o <= r.bufferEmpty;

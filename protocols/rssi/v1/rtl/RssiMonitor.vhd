@@ -14,7 +14,7 @@
 --
 --  Status register:
 --    statusReg_o(0) : Connection Active
---    statusReg_o(1) : Maximum retransmissions exceeded r.retransMax and
+--    statusReg_o(1) : Retained TX entry exhausted its retransmission budget
 --    statusReg_o(2) : Null timeout reached (server) r.nullTout;
 --    statusReg_o(3) : Error in acknowledgment mechanism
 --    statusReg_o(4) : SSI Frame length too long
@@ -77,7 +77,9 @@ entity RssiMonitor is
       rxWindowSize_i : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
 
       -- Do not request resend if tx buffer empty
-      txBufferEmpty_i : in sl;
+      txBufferEmpty_i  : in sl;
+      retryExhausted_i : in sl;
+      remoteBusy_o     : out sl;
 
       -- Valid received packet
       rxValid_i : in sl;
@@ -118,16 +120,17 @@ architecture rtl of RssiMonitor is
    constant SAMPLES_PER_TIME_DIV3_C : integer := integer(TIMEOUT_UNIT_G * CLK_FREQUENCY_G)/3;
 
    constant MAX_TOUT_CNT_C     : slv(rssiParam_i.retransTout'left + bitSize(SAMPLES_PER_TIME_C) downto 0)  := (others => '1');
-   constant MAX_RETRANS_CNT_C  : slv(rssiParam_i.maxRetrans'left + bitSize(SAMPLES_PER_TIME_C) downto 0)   := (others => '1');
    constant MAX_NULL_CNT_C     : slv(rssiParam_i.nullSegTout'left + bitSize(SAMPLES_PER_TIME_C) downto 0)  := (others => '1');
    constant MAX_ACK_TOUT_CNT_C : slv(rssiParam_i.cumulAckTout'left + bitSize(SAMPLES_PER_TIME_C) downto 0) := (others => '1');
 
    type RegType is record
+      -- BUSY is retained only after complete RX admission.
+      remoteBusy : sl;
+
       -- Retransmission
       retransToutCnt : slv(rssiParam_i.retransTout'left + bitSize(SAMPLES_PER_TIME_C) downto 0);
       sndResend      : sl;
       sndResendD1    : sl;
-      retransCnt     : slv(rssiParam_i.maxRetrans'left + bitSize(SAMPLES_PER_TIME_C) downto 0);
       retransMax     : sl;
 
       -- Null packet send/timeout
@@ -154,11 +157,12 @@ architecture rtl of RssiMonitor is
    end record RegType;
 
    constant REG_INIT_C : RegType := (
+      remoteBusy => '0',
+
       -- Retransmission
       retransToutCnt => (others => '0'),
       sndResend      => '0',
       sndResendD1    => '0',
-      retransCnt     => (others => '0'),
       retransMax     => '0',
 
       -- Null packet send/timeout
@@ -191,22 +195,30 @@ architecture rtl of RssiMonitor is
 begin
 
    -- Status assignment
-   s_status(0) <= r.retransMax and r.sndResend and not r.sndResendD1;
+   s_status(0) <= r.retransMax;
    s_status(1) <= r.nullTout;
    s_status(2) <= ackErr_i;
    s_status(3) <= lenErr_i;
    s_status(4) <= peerConnTout_i;
    s_status(5) <= paramReject_i;
    s_status(6) <= localBusy_i;
-   s_status(7) <= rxFlags_i.busy;       -- Remote busy
+   s_status(7) <= r.remoteBusy;       -- Remote busy
 
    comb : process (ackHeadSt_i, connActive_i, dataHeadSt_i, localBusy_i,
                    nullHeadSt_i, r, rssiParam_i, rstHeadSt_i, rst_i, rxDrop_i,
                    rxFlags_i, rxLastSeqN_i, rxValid_i, rxWindowSize_i,
-                   s_status, txAckSeqN_i, txBufferEmpty_i) is
+                   s_status, txAckSeqN_i, txBufferEmpty_i, retryExhausted_i) is
       variable v : RegType;
    begin
       v := r;
+
+      -- Parser flags can change before checksum, framing and payload checks
+      -- finish. A rejected segment must not alter retained peer flow control.
+      if (connActive_i = '0') then
+         v.remoteBusy := '0';
+      elsif (rxValid_i = '1') then
+         v.remoteBusy := rxFlags_i.busy;
+      end if;
 
       -- DFF for rising edge detection
       v.connActiveD1 := connActive_i;
@@ -221,7 +233,7 @@ begin
       -- Retransmission Timeout counter
       if (connActive_i = '0' or
           r.sndResend = '1' or
-          rxFlags_i.busy = '1' or
+          v.remoteBusy = '1' or
           dataHeadSt_i = '1' or
           rstHeadSt_i = '1' or
           nullHeadSt_i = '1' or
@@ -235,7 +247,7 @@ begin
 
       -- Resend request SRFF
       if (connActive_i = '0' or
-          rxFlags_i.busy = '1' or
+          v.remoteBusy = '1' or
           dataHeadSt_i = '1' or
           rstHeadSt_i = '1' or
           nullHeadSt_i = '1' or
@@ -252,28 +264,14 @@ begin
 
       -- /////////////////////////////////////////////////////////
       ------------------------------------------------------------
-      -- Retransmission counter
+      -- Retransmission exhaustion
       ------------------------------------------------------------
       -- /////////////////////////////////////////////////////////
-      -- Counter of consecutive retransmissions
-      -- Reset when connection is broken or a valid ACK is received
-      if (connActive_i = '0' or
-          (rxValid_i = '1' and rxFlags_i.ack = '1')
-          ) then
-         v.retransCnt := (others => '0');
-      elsif (r.sndResend = '1' and r.sndResendD1 = '0') then  -- Rising edge
-         if (r.retransCnt /= MAX_RETRANS_CNT_C) then
-            v.retransCnt := r.retransCnt+1;
-         end if;
-      end if;
-
-      -- Retransmission exceeded close connection request SRFF
-      if (connActive_i = '0' or
-          (rxValid_i = '1' and rxFlags_i.ack = '1')
-          ) then
+      -- The TX window owns per-entry budgets; ACK traffic cannot erase them.
+      if (connActive_i = '0') then
          v.retransMax := '0';
-      elsif (r.retransCnt >= rssiParam_i.maxRetrans) then
-         v.retransMax := '1';
+      else
+         v.retransMax := retryExhausted_i;
       end if;
 
       -- /////////////////////////////////////////////////////////
@@ -465,7 +463,8 @@ begin
    sndResend_o <= r.sndResend and not r.retransMax;  -- Request retransmission if max retransmissions not reached
    sndNull_o   <= r.sndNull;
    sndAck_o    <= r.sndAck;
-   closeRq_o   <= (r.retransMax and r.sndResend and not r.sndResendD1) or  -- Close connection when exceeded resend is requested
+   remoteBusy_o <= r.remoteBusy;
+   closeRq_o   <= r.retransMax or  -- TX attempted a retry beyond its retained budget
                 r.nullTout or           -- Close connection when null timeouts
                 ackErr_i or             -- Close if acknowledgment error occurs
                 lenErr_i;      -- Close if SSI input frame length error occurs

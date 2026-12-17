@@ -75,9 +75,11 @@ LOCAL_BUSY_MASK = 1 << 7
 
 
 class TB:
-    def __init__(self, dut, *, null_timeout=PARAMETERS["NULL_TOUT_G"]):
+    def __init__(self, dut, *, null_timeout=PARAMETERS["NULL_TOUT_G"],
+                 max_retrans=PARAMETERS["MAX_RETRANS_CNT_G"]):
         self.dut = dut
         self.null_timeout = null_timeout
+        self.max_retrans = max_retrans
         self.clk = dut.axisClk
         self.peer = FlatSsiEndpoint(dut, prefix="srvSTsp")
         self.output = FlatSsiEndpoint(dut, prefix="srvMTsp")
@@ -192,7 +194,7 @@ class TB:
         await self.cycle(4)
         params = RssiParams(
             max_outs_seg=4, max_seg_size=32, retrans_tout=256,
-            cumul_ack_tout=4, null_seg_tout=self.null_timeout, max_retrans=16,
+            cumul_ack_tout=4, null_seg_tout=self.null_timeout, max_retrans=self.max_retrans,
             max_cum_ack=1, timeout_unit=6,
         )
         await self.send_header(build_syn_header(

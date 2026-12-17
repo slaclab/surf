@@ -11,7 +11,9 @@
 # Test methodology:
 # - Sweep: Place the second DATA around ACK construction, lose the final ACK
 #   for DATA or NULL across sequence wrap, and vary BUSY on bad-checksum
-#   controls during retry. Characterize rejected SEQ and stale reverse ACKs.
+#   controls during retry. Retain BUSY across rejected framing, reverse ACK,
+#   DATA EOF errors, oversized payload and out-of-order DATA in both directions.
+#   Characterize rejected SEQ and stale reverse ACKs.
 # - Stimulus: Independent peer, real four-slot server, ready sink. During the
 #   duplicate tests the peer sees no other traffic that could carry an ACK.
 # - Checks: Wire sequence, checksum, ACK coverage, continuous connection and
@@ -19,13 +21,17 @@
 # - Timing: One timeout unit per clock. Allow 64 clocks for ACK arbitration,
 #   checksum and the FIFO, well below both retransmission and NULL timeouts.
 
+from dataclasses import replace
+
 import cocotb
 import pytest
 
 from tests.common.regression_utils import (
     cancel_and_join_tasks, cocotb_filtered_env, env_flag, run_surf_vhdl_test,
 )
-from tests.protocols.rssi.rssi_test_utils import RSSI_FLAG_ACK, build_ack_header
+from tests.protocols.rssi.rssi_test_utils import (
+    RSSI_FLAG_ACK, build_ack_header, build_data_header, stream_words_from_header,
+)
 from tests.protocols.rssi.test_RssiCoreBusy import TB, CLIENT_SEQUENCE, PARAMETERS
 from tests.protocols.rssi.test_RssiCoreRxWindow import segment
 from tests.protocols.ssi.ssi_test_utils import FlatSsiEndpoint, SsiBeat
@@ -170,6 +176,58 @@ async def rejected_busy_release(dut):
         await cancel_and_join_tasks(tb.tasks)
 
 
+@cocotb.test(timeout_time=50, timeout_unit="us")
+@cocotb.parametrize(retained=[False, True])
+async def rejected_busy_structure(dut, retained):
+    tb = TB(dut)
+    try:
+        await tb.start()
+        server_next = await tb.connect()
+        payload = application_word(server_next)
+        await tb.send(FlatSsiEndpoint(dut, prefix="srvSApp"), [payload])
+        original, beats = await tb.receive()
+        ack = (server_next - 1) & 255
+        seq = CLIENT_SEQUENCE + 1
+        await tb.send_header(build_ack_header(sequence=seq, acknowledge=ack, busy=retained))
+        await tb.cycle(32)
+
+        def header(builder=build_ack_header, sequence=seq, acknowledge=ack):
+            return SsiBeat(data=stream_words_from_header(builder(
+                sequence=sequence, acknowledge=acknowledge, busy=not retained))[0],
+                keep=255, sof=1, last=int(builder == build_ack_header))
+
+        invalid = [
+            [replace(header(), keep=127)],
+            [replace(header(), eofe=1)],
+            [header(acknowledge=(server_next + 5) & 255)],
+            [header(build_data_header), replace(application_word(seq), sof=0, eofe=1)],
+            [header(build_data_header), *[SsiBeat(data=i, keep=255, last=int(i == 4)) for i in range(5)]],
+            [header(build_data_header, sequence=seq + 1), replace(application_word(seq), sof=0)],
+        ]
+        core = dut.u_server
+        for packet in invalid:
+            valid = int(core.s_validcntreg.value)
+            dropped = int(core.s_dropcntreg.value)
+            tb.frames.clear()
+            await tb.send(tb.peer, packet)
+            await tb.cycle(PARAMETERS["RETRANS_TOUT_G"] + 64)
+            assert int(core.s_validcntreg.value) == valid
+            assert int(core.s_dropcntreg.value) == dropped + 1
+            assert not tb.received_app
+            if retained:
+                assert not tb.frames, "Rejected BUSY-clear resumed retransmission"
+            else:
+                assert tb.frames, "Rejected BUSY assertion suppressed retransmission"
+                assert all(frame == (original, beats) for frame in tb.frames)
+                assert not int(dut.srvStatusReg_o.value) & (1 << 8)
+        tb.frames.clear()
+        await tb.ack(server_next)
+        await tb.cycle(PARAMETERS["RETRANS_TOUT_G"] + 64)
+        assert not tb.frames
+    finally:
+        await cancel_and_join_tasks(tb.tasks)
+
+
 @cocotb.test(timeout_time=30, timeout_unit="us")
 async def admission_controls(dut):
     tb = TB(dut)
@@ -231,7 +289,11 @@ def run_ack(selector):
 
 
 def test_RssiCoreAckRecovery():
-    run_ack("lost_ack/words=0|rejected_busy/busy=False|admission_controls")
+    run_ack("lost_ack/words=0|admission_controls")
+
+
+def test_RssiCoreAckRecovery_busy():
+    run_ack("rejected_busy")
 
 
 def test_RssiCoreAckRecovery_phase():
@@ -240,6 +302,6 @@ def test_RssiCoreAckRecovery_phase():
 
 @pytest.mark.skipif(not env_flag("RUN_RSSI_KNOWN_ISSUE_TESTS", default=False),
                     reason="ACK/BUSY failures: docs/plans/rssi-drop-investigation/README.md; enable with their fixes")
-@pytest.mark.parametrize("selector", ["lost_ack/words=1", "rejected_busy/busy=True", "rejected_busy_release"])
+@pytest.mark.parametrize("selector", ["lost_ack/words=1"])
 def test_RssiCoreAckRecovery_known(selector):
     run_ack(selector)

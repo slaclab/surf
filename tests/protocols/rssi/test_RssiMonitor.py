@@ -24,9 +24,11 @@
 #   sustained ACK-only traffic from Rogue. Silence or invalid control flags
 #   must still time out. Local BUSY must request an immediate ACK and then
 #   periodic BUSY ACKs at the RSSI page's recommended Retransmission
-#   Timeout/2 cadence.
+#   Timeout/2 cadence. Remote BUSY commits only on valid segments and is
+#   retained across rejected flags, then cleared at disconnect/reset.
 #   ACK bookkeeping retires the transmitted snapshot, preserving receive
 #   progress during long header strobes and discarding old connection state.
+#   TX-reported retry exhaustion must close despite coincident ACK/BUSY.
 # - Timing: Samples are taken after the default `TPD_G` output delay.  Timeout
 #   thresholds are small deterministic cycle counts, and each test uses direct
 #   cycle waits rather than real-time delays so failures map cleanly to counter
@@ -83,6 +85,7 @@ class TB:
         self.dut.txAckSeqN_i.setimmediatevalue(0)
         self.dut.rxWindowSize_i.setimmediatevalue(4)
         self.dut.txBufferEmpty_i.setimmediatevalue(1)
+        self.dut.retryExhausted_i.setimmediatevalue(0)
         self.dut.rxValid_i.setimmediatevalue(0)
         self.dut.rxDrop_i.setimmediatevalue(0)
         self.dut.ackHeadSt_i.setimmediatevalue(0)
@@ -156,15 +159,72 @@ async def remote_busy_suppresses_retransmission_timeout_progress_test(dut):
     # be generated even after more than one retransmission timeout interval.
     dut.txBufferEmpty_i.value = 0
     dut.rxFlagsBusy_i.value = 1
+    dut.rxValid_i.value = 1
+    await tb.cycle()
+    dut.rxValid_i.value = 0
     await tb.expect_no_resend(cycles=10)
     assert int(dut.statusReg_o.value) & (1 << 8)
 
     # Releasing BUSY allows the same outstanding segment to time out normally.
     dut.rxFlagsBusy_i.value = 0
+    dut.rxValid_i.value = 1
+    await tb.cycle()
+    dut.rxValid_i.value = 0
     await tb.wait_for_resend(cycles=8)
     assert int(dut.sndResend_o.value) == 1
     await tb.cycle()
     assert int(dut.resendCnt_o.value) == 1
+
+
+@cocotb.test()
+async def remote_busy_requires_valid_segment_and_clears_on_disconnect(dut):
+    tb = TB(dut)
+    await tb.reset()
+    dut.paramNullSegTout_i.value = 1000
+    dut.txBufferEmpty_i.value = 0
+    # Rejected BUSY must neither suppress retry nor enter status history.
+    dut.rxFlagsBusy_i.value = 1
+    await tb.wait_for_resend(10)
+    assert not int(dut.statusReg_o.value) & (1 << 8)
+    # A fully accepted BUSY persists even when the parser sees bad release.
+    dut.rxValid_i.value = 1
+    await tb.cycle(2)
+    dut.rxValid_i.value = 0
+    dut.rxFlagsBusy_i.value = 0
+    await tb.expect_no_resend(12)
+    assert int(dut.statusReg_o.value) & (1 << 8)
+    dut.rxValid_i.value = 1
+    await tb.cycle(2)
+    dut.rxValid_i.value = 0
+    await tb.wait_for_resend(10)
+    # A new connection cannot inherit the previous peer's BUSY state.
+    dut.rxFlagsBusy_i.value = 1
+    dut.rxValid_i.value = 1
+    await tb.cycle(2)
+    dut.rxValid_i.value = 0
+    dut.connActive_i.value = 0
+    await tb.cycle(2)
+    dut.connActive_i.value = 1
+    await tb.wait_for_resend(10)
+    assert not int(dut.statusReg_o.value) & (1 << 8)
+
+
+@cocotb.test()
+async def tx_budget_exhaustion_closes_despite_ack_or_busy(dut):
+    tb = TB(dut)
+    await tb.reset()
+    dut.paramNullSegTout_i.value = 1000
+    dut.rxFlagsAck_i.value = 1
+    dut.rxFlagsBusy_i.value = 1
+    dut.rxValid_i.value = 1
+    dut.retryExhausted_i.value = 1
+    await tb.cycle(3)
+    assert int(dut.closeRq_o.value)
+    assert int(dut.statusReg_o.value) & (1 << 1)
+    dut.connActive_i.value = 0
+    dut.retryExhausted_i.value = 0
+    await tb.cycle(2)
+    assert not int(dut.closeRq_o.value)
 
 
 @cocotb.test()

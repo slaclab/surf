@@ -41,6 +41,26 @@ postpones it. The [wrapper regression](../../tests/protocols/rssi/README.md#wrap
 checks exact delivery and continuous connection during bounded BUSY recovery,
 and provides a diagnostic reproduction of the prolonged-stall failure.
 
+## Retained retry budgets
+
+The negotiated maximum retransmission count limits **additional retries per
+retained DATA or NULL segment**. A limit of one permits the original and one
+retry. The final retry receives another response interval before exhaustion
+closes the connection; no extra retry is emitted. Unchanged ACKs and partial
+ACK progress cannot replenish a surviving segment's count. BUSY and transport
+pause do not spend attempts. A retry header committed before BUSY or a reverse
+ACK arrives finishes so its piggyback ACK is preserved; BUSY blocks further
+retry headers. New slot occupancy and disconnect/reset clear slot history. The `RetransmitCnt` register still counts resend requests, not
+individual emitted retries.
+
+`RssiCore` and `RssiCoreWrapper` interfaces and register addresses are unchanged.
+Direct users of the TX and monitor leaves must connect TX's `maxRetrans_i` to
+the negotiated parameter, monitor's `remoteBusy_o` to TX's `remoteBusy_i`, and
+TX's `retryExhausted_o` to monitor's `retryExhausted_i`. See the
+[retry-budget regression](../../tests/protocols/rssi/test_RssiCoreRetryBudget.py).
+This bounds attempts; the shared retry timer's scheduling under continuing
+outgoing traffic and Rogue's count convention remain separate work.
+
 ## Keepalive Compatibility Contract
 
 This section records the SURF/Rogue implementation compatibility contract for

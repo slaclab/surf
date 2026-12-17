@@ -42,8 +42,11 @@ entity RssiTxFsmWrapper is
       sndResend_i : in sl;
       sndNull_i   : in sl;
 
-      windowSize_i : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
-      bufferSize_i : in integer range 1 to 2 ** (SEGMENT_ADDR_SIZE_G);
+      maxRetrans_i     : in slv(7 downto 0);
+      remoteBusy_i     : in sl;
+      retryExhausted_o : out sl;
+      windowSize_i     : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
+      bufferSize_i     : in integer range 1 to 2 ** (SEGMENT_ADDR_SIZE_G);
 
       initSeqN_i  : in slv(7 downto 0);
       txAckFlag_i : in sl;
@@ -193,6 +196,9 @@ begin
          sndSyn_i       => sndSyn_i,      -- [in]
          sndAck_i       => sndAck_i,      -- [in]
          sndRst_i       => sndRst_i,      -- [in]
+         maxRetrans_i    => maxRetrans_i,  -- [in]
+         remoteBusy_i    => remoteBusy_i,  -- [in]
+         retryExhausted_o => retryExhausted_o,  -- [out]
          sndResend_i    => sndResend_i,   -- [in]
          sndNull_i      => sndNull_i,     -- [in]
          windowSize_i   => windowSize_i,  -- [in]

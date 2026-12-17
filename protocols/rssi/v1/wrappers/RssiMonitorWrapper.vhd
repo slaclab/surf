@@ -59,12 +59,14 @@ entity RssiMonitorWrapper is
       rxFlagsBusy_i : in sl;
       rxFlagsEofe_i : in sl;
 
-      rxLastSeqN_i    : in slv(7 downto 0);
-      txAckSeqN_i     : in slv(7 downto 0);
-      rxWindowSize_i  : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
-      txBufferEmpty_i : in sl;
-      rxValid_i       : in sl;
-      rxDrop_i        : in sl;
+      rxLastSeqN_i     : in slv(7 downto 0);
+      txAckSeqN_i      : in slv(7 downto 0);
+      rxWindowSize_i   : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
+      retryExhausted_i : in sl;
+      remoteBusy_o     : out sl;
+      txBufferEmpty_i  : in sl;
+      rxValid_i        : in sl;
+      rxDrop_i         : in sl;
 
       ackHeadSt_i  : in sl;
       rstHeadSt_i  : in sl;
@@ -140,6 +142,8 @@ begin
          rxLastSeqN_i   => rxLastSeqN_i,   -- [in]
          txAckSeqN_i    => txAckSeqN_i,    -- [in]
          rxWindowSize_i => rxWindowSize_i, -- [in]
+         retryExhausted_i => retryExhausted_i,  -- [in]
+         remoteBusy_o    => remoteBusy_o,  -- [out]
          txBufferEmpty_i => txBufferEmpty_i, -- [in]
          rxValid_i      => rxValid_i,      -- [in]
          rxDrop_i       => rxDrop_i,       -- [in]

@@ -178,8 +178,21 @@ Malformed/checksum/reverse-ACK controls retain rejection, drain/replay checks
 exact SSI payload, and subsequent silence must still close the connection.
 See the [admission decision](../../../docs/plans/rssi-ack-keepalive/README.md).
 
-Opt-in cases still expose missing replacement ACKs for duplicate DATA and
-corrupt BUSY assertion/release changing retry behavior. Observation budgets
+The default `test_RssiCoreAckRecovery_busy` target checks that rejected BUSY
+assertions/releases cannot change retained flow control: bad checksum, short
+TKEEP, EOFE, invalid reverse ACK, oversized DATA and out-of-order DATA. Monitor
+unit coverage also checks clearing retained BUSY on disconnect.
+
+Opt-in cases still expose missing replacement ACKs for duplicate DATA.
+[test_RssiCoreRetryBudget.py](test_RssiCoreRetryBudget.py) runs by default and
+negotiates retry limits one and two. Unchanged ACK keepalives cannot replenish
+retained DATA budgets; partial ACK progress preserves the survivor's budget;
+BUSY pauses preserve counts and release grants a fresh interval. The final
+permitted retry can be acknowledged successfully. Exhaustion closes with the
+retry status after a response interval, without emitting an extra DATA retry.
+TX leaf cases add NULL, sequence wrap, slot reuse, disconnect and ACK/BUSY arrival during a committed header. The historical monitor-only counterexample is recorded
+in the [Q-06 contract](../../../docs/plans/rssi-ack-busy-recovery/q06-contract.md).
+Observation budgets
 include the header/checksum/FIFO pipeline; they do not certify the draft's
 precise deadline.
 

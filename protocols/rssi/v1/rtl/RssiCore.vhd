@@ -171,6 +171,9 @@ architecture rtl of RssiCore is
    signal s_txSeqN : slv(7 downto 0);
    signal s_txAckN : slv(7 downto 0);
 
+   signal s_retryExhausted : sl;
+   signal s_remoteBusy     : sl;
+
    signal s_rxLastSeqN : slv(7 downto 0);
    signal s_txAckSeqN  : slv(7 downto 0);
    signal s_rxAckN     : slv(7 downto 0);
@@ -552,6 +555,9 @@ begin
          ackErr_i        => s_ackErr,
          peerConnTout_i  => s_peerConnTout,
          paramReject_i   => s_paramReject,
+         retryExhausted_i => s_retryExhausted,
+         remoteBusy_o     => s_remoteBusy,
+
          txBufferEmpty_i => s_txBufferEmpty,
          sndResend_o     => s_sndResend,
          sndAck_o        => s_sndAckMon,
@@ -631,6 +637,10 @@ begin
          sndRst_i    => s_sndRst,
          sndResend_i => s_sndResend,
          sndNull_i   => s_sndNull,
+
+         maxRetrans_i     => s_rssiParam.maxRetrans,
+         remoteBusy_i     => s_remoteBusy,
+         retryExhausted_o => s_retryExhausted,
 
          windowSize_i => s_txWindowSize,
          bufferSize_i => s_txBufferSize,

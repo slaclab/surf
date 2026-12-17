@@ -37,7 +37,10 @@
 #   raises `ackErr`, including on the walk's final cycle. Stale/duplicate ACKs
 #   during a walk must still drain the valid target without an error.
 #   Checksum injection corrupts ACK, NULL, and DATA header
-#   checksums without corrupting payload.
+#   checksums without corrupting payload. Retry budgets count emitted retries
+#   per retained DATA/NULL entry, survive partial ACKs and BUSY, and reset on
+#   disconnect or slot reuse. Limits one and two include the final legal retry.
+#   A header already committed before BUSY/ACK still carries its piggyback ACK.
 # - Timing: Output checks start with `TREADY` asserted, then present checksum
 #   valid after the DUT's checksum request so the header RAM path is sampled
 #   after its registered update.  Tests observe complete accepted transport
@@ -130,6 +133,8 @@ class TB:
                 "sndAck_i": 0,
                 "sndRst_i": 0,
                 "sndResend_i": 0,
+                "maxRetrans_i": 16,
+                "remoteBusy_i": 0,
                 "sndNull_i": 0,
                 "windowSize_i": 4,
                 "bufferSize_i": buffer_size,
@@ -988,3 +993,156 @@ def test_RssiTxFsm(parameters):
         parameters=parameters,
         extra_env=parameters,
     )
+
+
+async def budget_frame(tb, *, payload=None, retry=False):
+    task = cocotb.start_soon(tb.recv_frame_selected_fields(
+        fields=("mAxisTData", "mAxisTLast", "mAxisSof", "mAxisEofe")))
+    if retry:
+        await tb.pulse("sndResend_i")
+    elif payload is not None:
+        await send_contiguous_frame(tb.source, [SsiBeat(data=payload, keep=255, sof=1, last=1)], clk=tb.clk)
+    else:
+        await tb.pulse("sndNull_i")
+    await tb.provide_checksum_after_strobe()
+    frame = await task
+    await tb.finish_checksum()
+    await tb.cycle(3)
+    return frame
+
+
+async def budget_exhaust(tb):
+    await tb.pulse("sndResend_i")
+    tb.dut.mAxisTReady.value = 1
+    for _ in range(24):
+        await tb.cycle()
+        assert not int(tb.dut.mAxisTValid.value), "Budget allowed an extra retry"
+        assert not int(tb.dut.dataHeadSt_o.value), "Exhaustion retired an unsent ACK snapshot"
+        assert not int(tb.dut.nullHeadSt_o.value), "Exhaustion built an unsent NULL header"
+    assert int(tb.dut.retryExhausted_o.value)
+    await tb.finish_checksum()
+
+
+@cocotb.test()
+@cocotb.parametrize(limit=[1, 2], null=[False, True])
+async def retained_retry_budget(dut, limit, null):
+    tb = await TB.create(dut, init_sequence=255)
+    dut.maxRetrans_i.value = limit
+    first = await budget_frame(tb, payload=None if null else 0x1234)
+    for _ in range(limit):
+        # A BUSY interval and transport pause cannot spend a slot's budget.
+        dut.remoteBusy_i.value = 1
+        await tb.pulse("sndResend_i")
+        await tb.cycle(20)
+        assert not int(dut.retryExhausted_o.value)
+        assert not int(dut.mAxisTValid.value)
+        dut.remoteBusy_i.value = 0
+        assert await budget_frame(tb, retry=True) == first
+        assert not int(dut.retryExhausted_o.value)
+    await budget_exhaust(tb)
+    # Disconnect clears exhaustion and reusable slot history.
+    dut.connActive_i.value = 0
+    await tb.cycle(12)
+    assert not int(dut.retryExhausted_o.value)
+    dut.connActive_i.value = 1
+    await tb.cycle(12)
+    fresh = await budget_frame(tb, payload=0x5678)
+    assert await budget_frame(tb, retry=True) == fresh
+
+
+@cocotb.test()
+async def partial_ack_preserves_survivor_retry_budget(dut):
+    tb = await TB.create(dut, init_sequence=254)
+    dut.maxRetrans_i.value = 1
+    # Establish an ACK base before exercising the 255-to-0 wrap.
+    await budget_frame(tb, payload=0xAAAA)
+    await _pulse_ack(tb, 254)
+    await tb.cycle(6)
+    assert int(dut.lastAckN_o.value) == 254
+    first = await budget_frame(tb, payload=0x1111)
+    second = await budget_frame(tb, payload=0x2222)
+    assert parse_header(protocol_bytes_from_stream_word(first[0]["mAxisTData"])).sequence == 255
+    assert parse_header(protocol_bytes_from_stream_word(second[0]["mAxisTData"])).sequence == 0
+    # Start one go-back-N batch; provide each header's checksum separately.
+    task = cocotb.start_soon(tb.recv_frame_selected_fields(
+        fields=("mAxisTData", "mAxisTLast", "mAxisSof", "mAxisEofe")))
+    await tb.pulse("sndResend_i")
+    await tb.provide_checksum_after_strobe()
+    assert await task == first
+    await tb.finish_checksum()
+    task = cocotb.start_soon(tb.recv_frame_selected_fields(
+        fields=("mAxisTData", "mAxisTLast", "mAxisSof", "mAxisEofe")))
+    await tb.provide_checksum_after_strobe()
+    assert await task == second
+    await tb.finish_checksum()
+    await tb.cycle(4)
+    dut.ackN_i.value = 255
+    await tb.pulse("ack_i")
+    await tb.cycle(6)
+    assert int(dut.lastAckN_o.value) == 255
+    assert not int(dut.bufferEmpty_o.value)
+    # Duplicate/stale ACKs cannot replenish the remaining SEQ 0 budget either.
+    for ack in (255, 254, 255):
+        dut.ackN_i.value = ack
+        await tb.pulse("ack_i")
+        await tb.cycle(3)
+    await budget_exhaust(tb)
+
+
+@cocotb.test()
+async def acknowledged_slots_get_fresh_retry_budget_on_reuse(dut):
+    tb = await TB.create(dut, init_sequence=254)
+    dut.maxRetrans_i.value = 1
+    for index in range(6):
+        frame = await budget_frame(tb, payload=index + 1)
+        assert await budget_frame(tb, retry=True) == frame
+        dut.ackN_i.value = (254 + index) & 255
+        await tb.pulse("ack_i")
+        await tb.cycle(6)
+        assert int(dut.bufferEmpty_o.value)
+        assert not int(dut.retryExhausted_o.value)
+
+
+@cocotb.test()
+@cocotb.parametrize(retire_with_ack=[False, True])
+async def committed_retry_header_preserves_piggyback_ack(dut, retire_with_ack):
+    tb = await TB.create(dut)
+    dut.maxRetrans_i.value = 1
+    original = await budget_frame(tb, payload=0xABCD)
+    # The committed retry must carry this newer ACK even if its slot is retired.
+    dut.rxAckN_i.value = 0x35
+    # Hold a built header at the pause boundary. No emission means no attempt.
+    dut.mAxisTReady.value = 0
+    await tb.pulse("sndResend_i")
+    await tb.provide_checksum_after_strobe()
+    for _ in range(32):
+        await tb.cycle()
+        assert not int(dut.mAxisTValid.value)
+        assert not int(dut.retryExhausted_o.value)
+    if retire_with_ack:
+        # A later ACK does not cancel the already committed piggyback header.
+        await _pulse_ack(tb, 0x12)
+    else:
+        dut.remoteBusy_i.value = 1
+    await tb.cycle(16)
+    assert not int(dut.retryExhausted_o.value)
+    assert not int(dut.mAxisTValid.value)
+    # Finish the committed segment. BUSY prevents starting the next one;
+    # it does not withdraw a header the monitor has already accounted for.
+    frame = await tb.recv_frame_selected_fields(
+        fields=("mAxisTData", "mAxisTLast", "mAxisSof", "mAxisEofe"))
+    await tb.finish_checksum()
+    assert frame[1:] == original[1:]
+    header = parse_header(protocol_bytes_from_stream_word(frame[0]["mAxisTData"]))
+    assert header.sequence == 0x12 and header.acknowledge == 0x35
+    await tb.cycle(4)
+    if retire_with_ack:
+        assert int(dut.bufferEmpty_o.value)
+        assert not int(dut.retryExhausted_o.value)
+    else:
+        await tb.pulse("sndResend_i")
+        await tb.cycle(16)
+        assert not int(dut.mAxisTValid.value)
+        assert not int(dut.retryExhausted_o.value)
+        dut.remoteBusy_i.value = 0
+        await budget_exhaust(tb)
