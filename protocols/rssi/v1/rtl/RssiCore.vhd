@@ -737,6 +737,7 @@ begin
          connActive_i   => s_connActive,
          rxWindowSize_i => s_rxWindowSize,
          rxBufferSize_i => s_rxBufferSize,
+         rxTailBytes_i  => s_rssiParam.maxSegSize(2 downto 0),
          txWindowSize_i => s_txWindowSize,
          lastAckN_i     => s_rxLastAckN,  --
          rxLastSeqN_o   => s_rxLastSeqN,

@@ -280,8 +280,7 @@ async def unsent_ack_during_core_walk_raises_ack_error_test(dut):
             next_sequence = (next_sequence + 1) & 0xFF
 
         # ACK 14 entries, then acknowledge one beyond all 15 sent entries.
-        # Four idle cycles keep RX from replacing the first ACK number before
-        # its strobe. The second strobe arrives five cycles after the first,
+        # Four idle cycles put the second strobe five cycles after the first,
         # inside the 14-entry walk and inside RX's negotiated 16-entry range.
         await tb.ack(sequences[-2])
         await tb.cycle(4)
