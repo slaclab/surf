@@ -186,7 +186,7 @@ class TB:
             await self.cycle()
         raise AssertionError("Server did not emit the expected RSSI segment")
 
-    async def connect(self):
+    async def connect(self, client_sequence=CLIENT_SEQUENCE):
         self.dut.srvOpen_i.value = 1
         await self.cycle(4)
         params = RssiParams(
@@ -195,13 +195,13 @@ class TB:
             max_cum_ack=1, timeout_unit=6,
         )
         await self.send_header(build_syn_header(
-            sequence=CLIENT_SEQUENCE, acknowledge=0, params=params,
+            sequence=client_sequence, acknowledge=0, params=params,
         ))
         header, beats = await self.receive()
         assert header.flags == RSSI_FLAG_SYN | RSSI_FLAG_ACK and len(beats) == 3
-        assert header.acknowledge == CLIENT_SEQUENCE
+        assert header.acknowledge == client_sequence
         assert header.params == params, "Server must accept the advertised timeout contract"
-        await self.ack(header.sequence)
+        await self.ack(header.sequence, client_sequence)
         for _ in range(128):
             await self.cycle()
             if int(self.dut.srvConnected_o.value):
@@ -238,9 +238,9 @@ class TB:
             self.check_local_busy(expected_busy_history)
             assert not self.frames, "Unexpected frame while disconnected"
 
-    async def ack(self, sequence):
+    async def ack(self, sequence, client_sequence=CLIENT_SEQUENCE):
         # A pure ACK does not consume the peer's next DATA sequence number.
-        header = build_ack_header(sequence=CLIENT_SEQUENCE + 1, acknowledge=sequence)
+        header = build_ack_header(sequence=(client_sequence + 1) & 0xFF, acknowledge=sequence)
         assert len(header) == 8 and header[0] == RSSI_FLAG_ACK
         await self.send_header(header)
 

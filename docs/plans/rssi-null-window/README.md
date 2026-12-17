@@ -15,8 +15,9 @@ reviewed revision. Both passed at gaps 2/8 with 127-word payloads.
 In [RssiRxFsm](../../../protocols/rssi/v1/rtl/RssiRxFsm.vhd) inspect the
 non-DATA transition to `VALID_S` and the write of in-order NULL metadata.
 A simulation-only experiment on the reviewed receiver rejected an in-order
-NULL targeting an occupied slot. The gated test then passed. No production
-change or hardware validation of that guard has occurred.
+NULL targeting an occupied slot. The failing test then passed. That guard is
+now included in `RssiRxFsm.vhd` on `rssi-drop-investigation`, and both window
+regressions run by default. Hardware validation remains outstanding.
 
 The 16 December 2026 BICEP test saw five disconnects during concurrent
 paused echoes. Three retained FPGA visibility. Last delivered SEQ stopped
@@ -26,8 +27,20 @@ Initial slot occupancy was unobserved. The Warm TDM evidence index is
 `docs/reference/measurements/bicep-rssi-2026-12-16.md`, run
 `bicep-rssi-dual-20261216-dlajXA`.
 
-Next, check the Rogue timer's outstanding-window accounting independently
-of RX handling. Verify duplicate NULL, BUSY, wrap and ACK behavior before
-promoting the gated case. Compare the [dual hardware workload](../../../tests/protocols/rssi/README.md#hardware-loopback)
+The follow-up confirms the Rogue timer exceeds outstanding-window credit
+independently of RX handling. Controls cover duplicate DATA, ACK, excess DATA,
+BUSY recovery and sequence wrap. Compare the [dual hardware workload](../../../tests/protocols/rssi/README.md#hardware-loopback)
 with and without the change and observe sender window depth and FPGA slot
 occupancy at first NULL.
+
+## December follow-up
+
+Investigate the Rogue timer with an independent peer, then trace acceptance,
+delivery and wire ACKs across full-window retries in GHDL. Separate the
+matched-buffer dual incidents from socket overflow and the PRBS-only evidence.
+The initial comparisons kept production sources unchanged. The receiver's
+occupied-slot guard has since been copied into the investigation branch.
+
+The [drop investigation](../rssi-drop-investigation/README.md) records the
+confirmed Rogue fifth-segment NULL, per-frame replay outcomes, ACK retreat,
+and independent ACK/BUSY defects, with tests and an isolated guard comparison.

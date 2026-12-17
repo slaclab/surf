@@ -457,6 +457,11 @@ begin
                         v.duplicateData := '1';
                         v.tspState      := DATA_S;
                      end if;
+                  elsif (r.rxF.data = '0' and v.rxF.nul = '1' and
+                         r.rxSeqN - r.inOrderSeqN = 1 and
+                         r.windowArray(conv_integer(r.rxBufferAddr)).occupied = '1') then
+                     -- A new NULL consumes a slot and must preserve unread DATA.
+                     v.tspState := DROP_S;
                   elsif (r.rxF.data = '0') then
                      -- Valid non data segment
                      v.tspState := VALID_S;
