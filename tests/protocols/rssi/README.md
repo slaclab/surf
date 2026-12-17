@@ -183,7 +183,12 @@ assertions/releases cannot change retained flow control: bad checksum, short
 TKEEP, EOFE, invalid reverse ACK, oversized DATA and out-of-order DATA. Monitor
 unit coverage also checks clearing retained BUSY on disconnect.
 
-Opt-in cases still expose missing replacement ACKs for duplicate DATA.
+Duplicate-DATA lost-ACK recovery now runs by default as
+`test_RssiCoreAckRecovery_duplicate_data`, including sequence wrap. RX leaf
+cases distinguish delivered duplicates from retained DATA/NULL and reject
+malformed or truncated duplicates. Monitor cases retain requests across
+ACK/DATA/NULL header strobes; core accounting coverage injects repeated
+duplicates while a real DATA header is held by transport backpressure.
 [test_RssiCoreRetryBudget.py](test_RssiCoreRetryBudget.py) runs by default and
 negotiates retry limits one and two. Unchanged ACK keepalives cannot replenish
 retained DATA budgets; partial ACK progress preserves the survivor's budget;
@@ -209,12 +214,9 @@ cannot identify that distinction.
 ./.venv/bin/python -m pytest -n 0 -q \
     tests/protocols/rssi/test_RssiCoreAckRecovery.py \
     tests/protocols/rssi/test_RssiCoreWindowReplay.py
-RUN_RSSI_KNOWN_ISSUE_TESTS=1 ./.venv/bin/python -m pytest -n 0 -q \
-    tests/protocols/rssi/test_RssiCoreAckRecovery.py \
-    tests/protocols/rssi/test_RssiCoreWindowReplay.py
 ```
 
-The second command intentionally fails on the remaining ACK/BUSY defects. See the
+See the
 [investigation record](../../../docs/plans/rssi-drop-investigation/README.md)
 for causes, validation and the condition for removing each gate.
 
@@ -390,27 +392,41 @@ Neither is a valid passing baseline for delivery; retain the RX corrections.
     tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
 ```
 
-Diagnostic overrides are included in the simulation build identity. These
-commands intentionally reproduce unresolved timing/keepalive failures:
+The default target includes immediate drain and a further 512-clock BUSY hold,
+covering four negotiated receive deadlines. This checks the RTL client's
+ACK-only fallback when outstanding DATA and peer BUSY block NULL/retry, the
+failure previously tracked in [#1580](https://github.com/slaclab/surf/issues/1580).
+Both cases require continuous connection and exact delivery. Diagnostic
+`RSSI_WRAPPER_BUSY_HOLD`, `RSSI_WRAPPER_RETRANS_TOUT`, and
+`RSSI_WRAPPER_NULL_TOUT` overrides remain part of the build identity. The old
+16/48 timing combination is not qualified by the default cases.
 
-```bash
-# Original short-timeout failure, before BUSY:
-RSSI_WRAPPER_RETRANS_TOUT=16 RSSI_WRAPPER_NULL_TOUT=48 \
-./.venv/bin/python -m pytest -n 0 -q \
-    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+## Lost BUSY-Release Recovery
 
-# Hold output stalled for 256 more clocks after remote BUSY:
-RSSI_WRAPPER_BUSY_HOLD=256 \
-./.venv/bin/python -m pytest -n 0 -q \
-    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
-```
+[test_RssiMonitorRecovery.py](test_RssiMonitorRecovery.py) checks both roles at
+one and five clocks per unit, including timeout fields not divisible by three,
+minimum-tick clamping, repeated incoming ACKs, frozen BUSY snapshots, disabled
+timers, disconnect and silence despite local transmissions.
 
-The latter reproduces [#1580](https://github.com/slaclab/surf/issues/1580): with
-outstanding DATA, the RTL client cannot send NULL while BUSY suppresses retry,
-and the server eventually expires its receive-liveness timer. This inherited
-TX/monitor interaction is separate from the RX changes. The passing default
-case proves bounded BUSY recovery, not indefinite-stall keepalive or Rogue
-interoperability. Do not raise the timeout and count that limitation as fixed.
+[test_RssiCoreBusyRecovery.py](test_RssiCoreBusyRecovery.py) uses an independent
+wire peer with a full four-entry window. It drops the initial clear updates
+while retaining BUSY and all credit, then checks periodic recovery with only
+ACK keepalives in the reverse direction. Cases cover sequence wrap, another
+lost periodic clear and missing DATA. Exact SSI delivery is checked after
+recovery. A separate case delays an old BUSY behind clear at an unchanged ACK
+frontier; the real RTL sender pauses again, then resumes after a fresh retry
+interval despite repeated clear ACKs.
+
+[test_RssiCoreClientRecovery.py](test_RssiCoreClientRecovery.py) checks a real
+RTL client with all credit occupied: ACK-only status during peer BUSY, recovery
+after a withheld clear, NULL after credit returns, and receive-silence closure
+despite its own outgoing traffic. The server case also checks silence closure.
+These are bounded simulation checks, not measured FPGA/host service guarantees;
+see the [timing contract](../../../docs/plans/rssi-ack-busy-recovery/q06-contract.md).
+
+Cocotb can replace long string parameter values with numeric IDs. Keep selectors
+consistent with generated test names, and inspect result XML for executed cases;
+a green pytest process with zero cocotb cases is not validation.
 
 ## FIFO Pause/BUSY Regression
 
@@ -418,7 +434,7 @@ interoperability. Do not raise the timeout and count that limitation as fixed.
 stalled, at segment address widths 4 and 5 (pause thresholds 8 and 16 words).
 It stops DATA on the first BUSY header, checks repeated BUSY ACKs with stable
 sequence/ACK values, drains and compares every payload/SSI beat, probes release
-with NULL, resumes DATA, and checks that periodic ACKs stop. It also checks
+with NULL, resumes DATA, and checks quiet below the clear-status deadline. It also checks
 application beat stability under backpressure and wire header checksums.
 Before filling, it checks LocalBusy=0 during disconnected startup, quiet
 connection establishment and a clean close/reconnect. After draining, it
@@ -427,7 +443,7 @@ checks that real LocalBusy history survives close and clears on reconnect.
 The entire bounded scenario fits inside the negotiated 8192-clock NULL
 timeout, so it does not depend on ACK/BUSY keepalive refresh of the NULL
 timer. The unused RTL client stays closed. The test does not execute Rogue,
-assume unsolicited BUSY-release notification, or establish hardware timing.
+establish hardware timing, or exercise lost-release recovery by itself.
 
 ```bash
 ./.venv/bin/python -m pytest -n 0 -q tests/protocols/rssi/test_RssiCoreBusy.py

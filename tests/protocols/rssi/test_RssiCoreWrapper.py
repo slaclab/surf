@@ -22,7 +22,8 @@
 #   reset-release application output, and send SSI-style payload frames through
 #   each wrapper's application boundary.  The backpressure case holds server
 #   application output stalled long enough to exercise the wrapper/core BUSY
-#   reporting path.
+#   reporting path, including a default 512-clock hold after BUSY (four
+#   receive-silence deadlines) to exercise blocked-client ACK keepalives.
 # - Checks: Both wrappers must report connected status.  Bidirectional payload
 #   delivery must preserve valid DATA bytes, TKEEP, TLAST, and SOF.  Focused
 #   partial-keep coverage pins the current RSSI v1 behavior that application
@@ -356,7 +357,8 @@ def test_RssiCoreWrapper(parameters):
     )
 
 
-def test_RssiCoreWrapper_backpressure():
+@pytest.mark.parametrize("busy_hold", [0, 512], ids=["bounded", "prolonged_busy"])
+def test_RssiCoreWrapper_backpressure(busy_hold):
     parameters = {
         **BASE_PARAMETERS,
         "RETRANS_TOUT_G": env_int("RSSI_WRAPPER_RETRANS_TOUT", default=64),
@@ -373,6 +375,6 @@ def test_RssiCoreWrapper_backpressure():
             **parameters,
             "COCOTB_TESTCASE": "wrapper_server_backpressure_advertises_busy_test",
             "RSSI_WRAPPER_BACKPRESSURE_CASE": 1,
-            "RSSI_WRAPPER_BUSY_HOLD": env_int("RSSI_WRAPPER_BUSY_HOLD", default=0),
+            "RSSI_WRAPPER_BUSY_HOLD": env_int("RSSI_WRAPPER_BUSY_HOLD", default=busy_hold),
         },
     )

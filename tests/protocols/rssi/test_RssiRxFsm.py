@@ -29,7 +29,9 @@
 # - Checks: Valid in-order DATA must pulse `rxValidSeg_o`, update visible
 #   sequence/ack/flag fields, and deliver exactly the expected application
 #   frame, including DATA+BUSY. Duplicates validate their ACK without RAM
-#   writes or a second delivery. Invalid headers and out-of-order DATA drop.
+#   writes or a second delivery. Only delivered duplicates request replacement
+#   ACKs. Malformed/truncated duplicates cannot request a response, and a new
+#   SOF after a truncated DATA frame is preserved. Invalid headers and out-of-order DATA drop.
 #   Malformed SYNs never publish parameters or initialize sequence state;
 #   recovery preserves the following frame. Oversized DATA neither validates
 #   its ACK nor writes beyond the negotiated bound, and valid retry recovers.
@@ -44,6 +46,7 @@
 #   status explicitly to isolate acceptance and error policy.
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import cocotb
@@ -1003,3 +1006,103 @@ def test_RssiRxFsm_real_checksum():
         parameters=parameters,
         extra_env=cocotb_filtered_env(parameters, "_wire_test(?:/.*)?$"),
     )
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+@cocotb.parametrize(null=[False, True])
+async def replacement_ack_requires_delivered_duplicate_wire_test(dut, null):
+    tb = await TB.create(dut)
+    fields = ("rxValidSeg_o", "rxDropSeg_o", "rxDuplicate_o", "wrbuffwe")
+    data = [SsiBeat(data=stream_words_from_header(build_data_header(sequence=1, acknowledge=0))[0],
+                    keep=255, sof=1, last=0), SsiBeat(data=0x12345678, keep=255, last=1)]
+    watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=40))
+    await send_contiguous_frame(tb.source, data, clk=tb.clk)
+    samples = await watch
+    assert sum(s["rxValidSeg_o"] for s in samples) == 1
+    assert not any(s["rxDuplicate_o"] for s in samples)
+    packet = data
+    if null:
+        packet = [SsiBeat(data=stream_words_from_header(build_null_header(sequence=2, acknowledge=0))[0],
+                          keep=255, sof=1, last=1)]
+        watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=32))
+        await send_contiguous_frame(tb.source, packet, clk=tb.clk)
+        assert sum(s["rxValidSeg_o"] for s in await watch) == 1
+    watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=40))
+    await send_contiguous_frame(tb.source, packet, clk=tb.clk)
+    samples = await watch
+    assert sum(s["rxValidSeg_o"] for s in samples) == 1
+    assert not any(s["rxDuplicate_o"] or s["wrbuffwe"] for s in samples), "Undelivered duplicate requested ACK"
+    await recv_frame_and_check(tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+                               fields=("data", "keep", "last", "sof", "eofe"),
+                               expected=[(0x12345678, 255, 1, 1, 0)])
+    await tb.cycle(8)
+    assert int(dut.rxLastSeqN_o.value) == (2 if null else 1)
+    for _ in range(3):
+        watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=40))
+        await send_contiguous_frame(tb.source, packet, clk=tb.clk)
+        samples = await watch
+        assert sum(s["rxValidSeg_o"] for s in samples) == 1
+        assert sum(s["rxDuplicate_o"] for s in samples) == 1
+        assert not any(s["wrbuffwe"] for s in samples)
+        assert all(not s["rxDuplicate_o"] or s["rxValidSeg_o"] for s in samples)
+    await expect_no_output(tb.sink, clk=tb.clk, cycles=12)
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+async def rejected_duplicate_has_no_replacement_ack_wire_test(dut):
+    tb = await TB.create(dut)
+    fields = ("rxValidSeg_o", "rxDropSeg_o", "rxDuplicate_o", "wrbuffwe")
+    header = SsiBeat(data=stream_words_from_header(build_data_header(sequence=1, acknowledge=0))[0],
+                     keep=255, sof=1, last=0)
+    payload = SsiBeat(data=0x1234, keep=255, last=1)
+    await send_contiguous_frame(tb.source, [header, payload], clk=tb.clk)
+    await recv_frame_and_check(tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+                               fields=("data", "keep", "last", "sof", "eofe"),
+                               expected=[(0x1234, 255, 1, 1, 0)])
+    await tb.cycle(8)
+    malformed = [
+        [replace(header, data=header.data ^ (1 << 56)), payload],
+        [header, replace(payload, eofe=1)],
+        [header, *[SsiBeat(data=i, keep=255, last=int(i == 4)) for i in range(5)]],
+        [replace(header, keep=127), payload],
+        [replace(header, eofe=1), payload],
+        [header, replace(payload, keep=15, last=0), payload],
+        [header, replace(payload, keep=0x55)],
+    ]
+    for index, packet in enumerate(malformed):
+        watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=48))
+        await send_contiguous_frame(tb.source, packet, clk=tb.clk)
+        samples = await watch
+        assert sum(s["rxDropSeg_o"] for s in samples) == 1, index
+        assert not any(s["rxValidSeg_o"] or s["rxDuplicate_o"] or s["wrbuffwe"] for s in samples), index
+    # The parser must recover and validate the next complete duplicate.
+    watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=40))
+    await send_contiguous_frame(tb.source, [header, payload], clk=tb.clk)
+    assert sum(s["rxDuplicate_o"] for s in await watch) == 1
+    await expect_no_output(tb.sink, clk=tb.clk, cycles=12)
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+async def truncated_duplicate_preserves_next_sof_wire_test(dut):
+    tb = await TB.create(dut)
+    header = SsiBeat(data=stream_words_from_header(build_data_header(sequence=1, acknowledge=0))[0],
+                     keep=255, sof=1, last=0)
+    payload = SsiBeat(data=0x1234, keep=255, last=1)
+    await send_contiguous_frame(tb.source, [header, payload], clk=tb.clk)
+    await recv_frame_and_check(tb.sink, clk=tb.clk, ready_signal=dut.mAxisTReady,
+                              fields=("data", "keep", "last", "sof", "eofe"),
+                              expected=[(0x1234, 255, 1, 1, 0)])
+    await tb.cycle(8)
+    fields = ("rxValidSeg_o", "rxDropSeg_o", "rxDuplicate_o", "wrbuffwe")
+    watch = cocotb.start_soon(capture_rx_activity(tb, fields, cycles=64))
+    # Missing EOF must not consume the next header as payload. The malformed
+    # prefix and complete duplicate have opposite BUSY values.
+    bad = replace(header, data=stream_words_from_header(
+        build_data_header(sequence=1, acknowledge=0, busy=True))[0])
+    await send_contiguous_frame(tb.source, [bad, replace(payload, last=0), header, payload], clk=tb.clk)
+    samples = await watch
+    assert sum(s["rxDropSeg_o"] for s in samples) == 1
+    assert sum(s["rxValidSeg_o"] for s in samples) == 1
+    assert sum(s["rxDuplicate_o"] for s in samples) == 1
+    assert not any(s["wrbuffwe"] for s in samples)
+    await expect_no_output(tb.sink, clk=tb.clk, cycles=12)

@@ -176,6 +176,8 @@ architecture rtl of RssiCore is
 
    signal s_rxLastSeqN : slv(7 downto 0);
    signal s_txAckSeqN  : slv(7 downto 0);
+   signal s_rxDuplicate : sl;
+   signal s_txBusy : sl;
    signal s_rxAckN     : slv(7 downto 0);
    signal s_rxLastAckN : slv(7 downto 0);
 
@@ -543,6 +545,7 @@ begin
          rssiParam_i     => s_rssiParam,
          rxFlags_i       => s_rxFlags,
          rxValid_i       => s_rxValidSeg,
+         rxDuplicate_i   => s_rxDuplicate,
          rxDrop_i        => s_rxDropSeg,
          ackHeadSt_i     => s_ackHeadSt,
          rstHeadSt_i     => s_rstHeadSt,
@@ -550,6 +553,7 @@ begin
          nullHeadSt_i    => s_nullHeadSt,
          rxLastSeqN_i    => s_rxLastSeqN,
          txAckSeqN_i     => s_txAckSeqN,
+         txBusy_i        => s_txBusy,
          rxWindowSize_i  => s_rxWindowSize,
          lenErr_i        => s_lenErr,
          ackErr_i        => s_ackErr,
@@ -605,7 +609,8 @@ begin
          headerData_o   => s_headerData,
          ready_o        => s_headerRdy,
          headerLength_o => s_txChkLength,
-         txAckSeqN_o    => s_txAckSeqN);
+         txAckSeqN_o    => s_txAckSeqN,
+         txBusy_o       => s_txBusy);
 
    -- TX FSM
    -----------------------------------------
@@ -756,6 +761,7 @@ begin
          rxLastSeqN_o   => s_rxLastSeqN,
          rxAckN_o       => s_rxAckN,
          rxValidSeg_o   => s_rxValidSeg,
+         rxDuplicate_o  => s_rxDuplicate,
          rxDropSeg_o    => s_rxDropSeg,
          rxFlags_o      => s_rxFlags,
          rxParam_o      => s_rxRssiParam,

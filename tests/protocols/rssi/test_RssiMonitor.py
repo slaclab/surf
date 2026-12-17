@@ -28,6 +28,9 @@
 #   retained across rejected flags, then cleared at disconnect/reset.
 #   ACK bookkeeping retires the transmitted snapshot, preserving receive
 #   progress during long header strobes and discarding old connection state.
+#   Repeated duplicate events survive held ACK/DATA/NULL strobes, including
+#   a coincident first strobe; stale snapshots across wrap cannot retire them.
+#   Pure ACKs do not request replies. Disconnect discards pending requests.
 #   TX-reported retry exhaustion must close despite coincident ACK/BUSY.
 # - Timing: Samples are taken after the default `TPD_G` output delay.  Timeout
 #   thresholds are small deterministic cycle counts, and each test uses direct
@@ -83,10 +86,12 @@ class TB:
         self._set_flag_defaults()
         self.dut.rxLastSeqN_i.setimmediatevalue(0)
         self.dut.txAckSeqN_i.setimmediatevalue(0)
+        self.dut.txBusy_i.setimmediatevalue(0)
         self.dut.rxWindowSize_i.setimmediatevalue(4)
         self.dut.txBufferEmpty_i.setimmediatevalue(1)
         self.dut.retryExhausted_i.setimmediatevalue(0)
         self.dut.rxValid_i.setimmediatevalue(0)
+        self.dut.rxDuplicate_i.setimmediatevalue(0)
         self.dut.rxDrop_i.setimmediatevalue(0)
         self.dut.ackHeadSt_i.setimmediatevalue(0)
         self.dut.rstHeadSt_i.setimmediatevalue(0)
@@ -135,6 +140,7 @@ class TB:
 
     async def pulse_ack_sent(self) -> None:
         self.dut.txAckSeqN_i.value = int(self.dut.rxLastSeqN_i.value)
+        self.dut.txBusy_i.value = int(self.dut.localBusy_i.value)
         self.dut.ackHeadSt_i.value = 1
         await self.cycle()
         self.dut.ackHeadSt_i.value = 0
@@ -269,6 +275,7 @@ async def server_invalid_control_flags_do_not_refresh_null_timeout_test(dut):
 async def local_busy_rising_edge_requests_ack_test(dut):
     tb = TB(dut)
     await tb.reset()
+    dut.paramNullSegTout_i.value = 1000
 
     # Local busy is advertised through the next outgoing header.  The monitor
     # must request an ACK immediately so the header generator can carry BUSY
@@ -289,6 +296,7 @@ async def local_busy_generates_periodic_ack_after_cumulative_timeout_test(dut):
 
     # Local BUSY periodic ACKs follow the RSSI page recommendation of
     # Retransmission Timeout/2, not the shorter cumulative ACK timeout.
+    dut.paramNullSegTout_i.value = 1000
     dut.paramCumulAckTout_i.value = 2
     dut.paramRetransTout_i.value = 20
     dut.localBusy_i.value = 1
@@ -358,3 +366,55 @@ def test_RssiMonitor(parameters):
         parameters=parameters,
         extra_env=parameters,
     )
+
+
+@cocotb.test()
+@cocotb.parametrize(strobe=["ackHeadSt_i", "dataHeadSt_i", "nullHeadSt_i"], offset=[0, 3])
+async def replacement_ack_survives_frozen_header(dut, strobe, offset):
+    tb = TB(dut)
+    await tb.reset(connected=False)
+    dut.paramNullSegTout_i.value = 1000
+    dut.rxLastSeqN_i.value = 0
+    dut.txAckSeqN_i.value = 0
+    dut.connActive_i.value = 1
+    await tb.cycle(2)
+    getattr(dut, strobe).value = 1
+    await tb.cycle(offset)
+    # The old header already contains this frontier, but predates the duplicate.
+    for _ in range(3):
+        dut.rxDuplicate_i.value = 1
+        dut.rxValid_i.value = 1
+        dut.rxFlagsData_i.value = 1
+        await tb.cycle()
+        dut.rxDuplicate_i.value = 0
+        dut.rxValid_i.value = 0
+        await tb.cycle(2)
+        assert int(dut.sndAck_o.value), "Frozen header erased replacement ACK"
+    getattr(dut, strobe).value = 0
+    await tb.cycle(2)
+    # A new but stale snapshot cannot service a frontier across wrap.
+    dut.txAckSeqN_i.value = 255
+    getattr(dut, strobe).value = 1
+    await tb.cycle(3)
+    assert int(dut.sndAck_o.value)
+    getattr(dut, strobe).value = 0
+    await tb.cycle(2)
+    dut.txAckSeqN_i.value = 0
+    getattr(dut, strobe).value = 1
+    await tb.cycle(3)
+    assert not int(dut.sndAck_o.value)
+    getattr(dut, strobe).value = 0
+    await tb.expect_no_ack(12)
+    # Pure ACK receipt cannot create an ACK-for-ACK response.
+    await tb.pulse_rx_flag("rxFlagsAck_i")
+    await tb.expect_no_ack(12)
+    dut.rxDuplicate_i.value = 1
+    dut.rxValid_i.value = 1
+    await tb.cycle(2)
+    assert int(dut.sndAck_o.value)
+    dut.rxDuplicate_i.value = 0
+    dut.rxValid_i.value = 0
+    dut.connActive_i.value = 0
+    await tb.cycle(2)
+    dut.connActive_i.value = 1
+    await tb.expect_no_ack(12)

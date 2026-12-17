@@ -63,6 +63,7 @@ entity RssiRxFsmWrapper is
       rxSeqN_o           : out slv(7 downto 0);
       rxAckN_o           : out slv(7 downto 0);
       rxLastSeqN_o       : out slv(7 downto 0);
+      rxDuplicate_o      : out sl;
       rxValidSeg_o       : out sl;
       rxDropSeg_o        : out sl;
       rxFlagSyn_o        : out sl;
@@ -188,6 +189,7 @@ begin
          rxSeqN_o       => rxSeqN_o,        -- [out]
          rxAckN_o       => rxAckN_o,        -- [out]
          rxLastSeqN_o   => rxLastSeqN_o,    -- [out]
+         rxDuplicate_o => rxDuplicate_o, -- [out]
          rxValidSeg_o   => rxValidSeg_o,    -- [out]
          rxDropSeg_o    => rxDropSeg_o,     -- [out]
          rxFlags_o      => rxFlags,         -- [out]

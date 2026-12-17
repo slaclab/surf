@@ -17,12 +17,12 @@
 # - Sweep: Segment address widths 4 and 5, FIFO pause thresholds 8 and 16 words.
 # - Stimulus: Negotiate a session; stall the application; fill through legal
 #   DATA until BUSY; stop DATA and observe repeated BUSY ACKs; drain; probe
-#   release with NULL; resume DATA; check cessation of periodic ACKs.
+#   release with NULL; resume DATA; check quiet below the clear-status period.
 # - Checks: Exact payload/SSI delivery, stalled-beat stability, header checksum,
 #   sequence/ACK progress, persistent BUSY advertisement and BUSY=0 recovery.
 #   Reset/connection startup and clean close must not latch false LocalBusy or
 #   emit unsolicited ACKs. Real BUSY history survives drain/close until reconnect.
-#   An explicit NULL probe is used; unsolicited falling-edge notification and
+#   An explicit NULL probe is used; lost-release recovery and
 #   execution of a real Rogue peer are outside this regression.
 # - Timing: One timeout unit per clock. NULL timeout exceeds the entire bounded
 #   scenario so this test does not depend on ACK/BUSY keepalive refresh of the
@@ -76,10 +76,12 @@ LOCAL_BUSY_MASK = 1 << 7
 
 class TB:
     def __init__(self, dut, *, null_timeout=PARAMETERS["NULL_TOUT_G"],
-                 max_retrans=PARAMETERS["MAX_RETRANS_CNT_G"]):
+                 max_retrans=PARAMETERS["MAX_RETRANS_CNT_G"],
+                 retrans_timeout=PARAMETERS["RETRANS_TOUT_G"]):
         self.dut = dut
         self.null_timeout = null_timeout
         self.max_retrans = max_retrans
+        self.retrans_timeout = retrans_timeout
         self.clk = dut.axisClk
         self.peer = FlatSsiEndpoint(dut, prefix="srvSTsp")
         self.output = FlatSsiEndpoint(dut, prefix="srvMTsp")
@@ -193,7 +195,7 @@ class TB:
         self.dut.srvOpen_i.value = 1
         await self.cycle(4)
         params = RssiParams(
-            max_outs_seg=4, max_seg_size=32, retrans_tout=256,
+            max_outs_seg=4, max_seg_size=32, retrans_tout=self.retrans_timeout,
             cumul_ack_tout=4, null_seg_tout=self.null_timeout, max_retrans=self.max_retrans,
             max_cum_ack=1, timeout_unit=6,
         )
@@ -336,8 +338,8 @@ async def sustained_local_busy_ack_and_release_preserves_data(dut):
         tb.frames.clear()
 
         # A NULL is a legal sequenced keepalive while the peer still remembers
-        # BUSY. Its reply communicates current BUSY=0 without requiring a
-        # falling-edge notification that this monitor does not implement.
+        # BUSY. Its reply checks current BUSY=0 independently of the earlier
+        # pressure-transition advertisement.
         await tb.send_header(build_null_header(
             sequence=next_sequence, acknowledge=(server_next - 1) & 0xFF))
         next_sequence = (next_sequence + 1) & 0xFF

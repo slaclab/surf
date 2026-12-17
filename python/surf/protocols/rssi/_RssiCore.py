@@ -144,7 +144,7 @@ class RssiCore(pr.Device):
 
             self.add(pr.RemoteVariable(
                 name        =  (varPrefix[i]+'NullSegTimeout'),
-                description =  'Null segment timeout [15:0]',
+                description =  'Receive-silence timeout; also sets the periodic keepalive/status interval',
                 offset      =  0x1C,
                 bitSize     =  16,
                 bitOffset   =  i*16,
@@ -204,7 +204,7 @@ class RssiCore(pr.Device):
 
         # self.add(pr.RemoteVariable(
             # name         = 'ErrNullTout',
-            # description  = 'Null timeout reached (server) nullTout.',
+            # description  = 'Receive-silence timeout reached (both roles) nullTout.',
             # offset       = 0x40,
             # bitSize      = 1,
             # bitOffset    = 0x02,

@@ -1,7 +1,8 @@
 # Q-06 recovery contract and evaluation
 
 This completes the existing candidate into a concrete, reviewable contract.
-It is an implementation target, not a claim that either endpoint implements it.
+It is an implementation target. SURF now implements the mechanism locally;
+endpoint and service-bound qualification remain explicit below.
 The user authorized developing/evaluating Q-06 on 2026-12-17. The open draft PRs
 remain unchanged. Wire fields, negotiated timer units and sequence credit are
 unchanged. Source: `~/surf-rssi-spec/docs/plans/rssi-spec/design-followup.md`,
@@ -63,7 +64,8 @@ accuracy and receive scheduling belong in the measured service/delivery bounds.
    its piggyback ACK under the current header-accounting interface.
 6. ACK-only status without cumulative progress does not replenish retries.
    ACK progress releases covered entries; surviving entries keep their budgets.
-   This is the Q-04 candidate dependency, not the existing RTL resend counter.
+   SURF uses per-slot budgets; its historical resend-request statistic remains
+   separate. Rogue count semantics still require reconciliation.
 7. ACK-04 duplicate responses are separate from status refresh. Fully validated
    recognized DATA/NULL duplicates covered by the advertised frontier request
    that frontier or a later valid one by A. Data still waiting behind application
@@ -129,52 +131,48 @@ periodic status transmissions.
 
 ## Implementation findings and gates
 
-- SURF monitor: accepted-BUSY retention is implemented locally and passes its
-  unit and five core scenarios, including short header TKEEP, EOFE, invalid
-  reverse ACK, oversized DATA and out-of-order DATA in both retained states.
-  The final default suite passes; truncated DATA and hardware checks remain pending.
-- SURF retry budget: the old monitor reset its count on every valid ACK. A
-  directed test with limit 2 observed 13 resend requests without closure
-  (`/tmp/rssi-q06-retry-budget-baseline.log`). TX now retains additional-retry
-  counts per occupied slot; unchanged/partial ACKs and BUSY waiting do not
-  replenish them. Default leaf and seven full-core cases pass. The same limit-2
-  core case fails against pre-fix RTL because unchanged ACKs prevent exhaustion
-  (`/tmp/rssi-budget-core-baseline.log`). Periodic refresh remains disabled.
-  Shared retry scheduling still needs service-bound qualification under
-  outgoing DATA/NULL activity.
-- SURF monitor: retirement now uses the actual ACK snapshot, but pressure
-  transition servicing needs an equivalent captured-BUSY contract.
-- Current timer subdivision needs repair: SURF divides samples-per-time-unit
-  by three before multiplying the selected NULL timeout; one sample per unit
-  gives zero. Rogue divides the integer timer field before conversion, so small
-  fields lose their fractional interval. Neither establishes the specified
-  convert-then-subdivide and minimum-tick behavior.
-- SURF client: no receive-silence timeout in the current monitor client branch.
-  Add independent receive timing; do not reuse transmit-idle timing.
-- SURF TX: NULL is inhibited by outstanding traffic, so client keepalive needs
-  an ACK-only fallback in that state. The Rogue NULL-credit repair alone does
-  not implement this for an RTL client.
-- Rogue: per-header budgets exist, but counts include original transmission;
-  Q-04's additional-retry interpretation must be reconciled separately. Peer
-  receive-silence tracking and transition-only retry resumption are also needed.
-- Rogue: BUSY is updated after checksum verification but before DATA sequence
-  classification; full RX-03 admission requires a wider review than the RTL
-  monitor latch. Do not claim both endpoints conform based on checksum tests.
+- SURF retains BUSY only after full RX acceptance. Replacement DATA/NULL ACK
+  requests survive old headers and retire against a new covering snapshot.
+  HeaderReg also exports frozen BUSY for pressure-transition retirement.
+  RX rejects short headers, malformed payload byte enables/EOFE and truncated
+  DATA; unexpected SOF is preserved for the following frame.
+- SURF TX retains additional-retry counts per occupied slot. Unchanged/partial
+  ACKs and BUSY waiting do not replenish survivors. Limits one/two and final
+  legal-retry ACKs pass directed leaf/core checks. Shared retry scheduling
+  under continuing outgoing DATA/NULL still needs service-bound qualification.
+- SURF implements periodic status, ACK-only fallback for blocked client NULL,
+  and receive-silence detection in both roles. Full selected timeout values
+  are multiplied before subdivision and clamped to one tick. Tests cover one
+  and five clocks per unit, including nondivisible intervals. The existing
+  integer conversion of `TIMEOUT_UNIT_G * CLK_FREQUENCY_G` is retained;
+  fractional-clock factors remain outside current timing qualification.
+- Directed wire tests cover full-window retained BUSY after lost clear, another
+  periodic clear loss, missing DATA, wrap, delayed old BUSY after clear, and
+  both-role silence despite local sends. Real RTL wrappers survive prolonged
+  BUSY and deliver exact payloads. See [validation notes](PLAN.md).
+- These simulation bounds do not measure hardware J/D or establish deployed
+  interoperability. Synthesized timer arithmetic, storage and timing remain
+  unmeasured. No wire field supplies status freshness.
+- Rogue still needs periodic recovery, independent receive-silence tracking,
+  transition-only retry resumption and full RX-03 BUSY admission review. Its
+  counts include the original transmission; Q-04's additional-retry convention
+  needs reconciliation. Its timer conversion also needs convert-before-divide
+  review. No Rogue changes are included in this SURF slice.
 
-## Acceptance and next implementation slices
+## Acceptance and remaining qualification
 
-1. Complete RX-03 retained-BUSY tests: bad checksum, invalid reverse ACK, short
+1. Retain RX-03 coverage for bad checksum, invalid reverse ACK, short
    header, EOFE, oversized/truncated DATA, valid assert/release, disconnect/reset.
-2. Implement ACK-04 request retention and coverage: covered vs retained duplicate,
+2. Retain ACK-04 request retention and coverage: covered vs retained duplicate,
    ordinary/wrapping SEQ, repeated duplicates, held headers, reset, exactly-once
    payload and response deadline. Keep unknown-old admission separate.
-3. Fix retry-budget refresh and establish actual service bounds; exercise limits
+3. Qualify actual retry service bounds; exercise limits
    1 and 2, duplicate ACK traffic and partial progress. Do not count BUSY waiting
    as a retry, or erase survivor budgets on a partial ACK.
-4. Implement timed status plus both-role silence detection, including transition
+4. Retain timed status plus both-role silence detection, including transition
    snapshots and RTL-client ACK fallback. Exercise the worked exchange with a
    peer model that actually loses the release and retains exhausted credit.
-5. Repeat losses, delay stale BUSY behind clear, run simultaneous pressure,
+5. Extend directed loss/reordered-BUSY checks to simultaneous pressure;
    verify no ACK feedback, and prove timeout under one-way silence.
 6. Validate native Rogue, GHDL, then actual paired endpoints and hardware. Tests
    of separate endpoint models do not establish deployed interoperability.

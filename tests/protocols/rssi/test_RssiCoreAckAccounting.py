@@ -14,7 +14,8 @@
 # - DUT: Production server core, checksum, monitor, RAM and FIFOs, with the
 #   independent wire peer and SSI bench shared by the BUSY/recovery tests.
 # - Sweep: Peer DATA offsets around server DATA construction; sequence wrap;
-#   sustained transport backpressure during a DATA header; reset/close there.
+#   sustained transport backpressure during a DATA header; reset/close there;
+#   a delivered duplicate arriving after a held header captured its snapshot.
 # - Checks: Exact payload/framing in both directions, header checksum, final
 #   cumulative ACK coverage, continuous connection and stable stalled beats.
 #   Internal strobes establish that the intended overlap/stall occurred;
@@ -242,9 +243,42 @@ async def restart_during_header_discards_old_ack(dut, boundary):
         await cancel_and_join_tasks(tb.tasks)
 
 
-@pytest.mark.parametrize("selector", ["piggyback_phase", "stalled_piggyback", "restart_during_header"])
+@pytest.mark.parametrize("selector", ["piggyback_phase", "stalled_piggyback", "restart_during_header", "stalled_duplicate"])
 def test_RssiCoreAckAccounting(selector):
     run_surf_vhdl_test(
         test_file=__file__, toplevel="surf.rssicoreintegrationwrapper", parameters=ACCOUNTING_PARAMETERS,
         extra_env=cocotb_filtered_env(ACCOUNTING_PARAMETERS, selector),
     )
+
+
+@cocotb.test(timeout_time=30, timeout_unit="us")
+async def stalled_duplicate_requires_later_header(dut):
+    tb = AccountingTB(dut)
+    try:
+        await tb.start()
+        server_seq = await tb.connect(client_sequence=254)
+        packet = segment(255, (server_seq - 1) & 255, 1)
+        await tb.send(tb.peer, packet)
+        await tb.cycle(64)
+        assert tb.received_app == [application_word(255)]
+        assert tb.wire_history[-1][1].acknowledge == 255
+        start = len(tb.wire_history)
+        await stall_data_header(tb)
+        for _ in range(3):
+            await tb.send(tb.peer, packet)
+            await tb.cycle(12)
+            assert int(dut.u_server.s_dataheadst.value)
+        assert not tb.wire_history[start:]
+        dut.srvMTspTReady.value = 1
+        await tb.cycle(64)
+        frames = tb.wire_history[start:]
+        data = [frame for frame in frames if len(frame[2]) > 1]
+        assert len(data) == 4
+        for index, frame in enumerate(data):
+            check_data(frame, (server_seq + index) & 255, payload(index, STALLED_LENGTHS[index]))
+        assert all(h.acknowledge == 255 for _, h, _ in frames)
+        assert len(frames[-1][2]) == 1, "Held header erased replacement request"
+        assert frames[-1][0] > data[-1][0]
+        assert tb.received_app == [application_word(255)], "Duplicate delivered twice"
+    finally:
+        await cancel_and_join_tasks(tb.tasks)

@@ -18,6 +18,8 @@
 # - Checks: Continuous connection across four NULL periods, exact valid/drop
 #   deltas, reverse TX window release, no forward SEQ advance or slot/payload
 #   creation by ACK, BUSY release and exactly-once SSI delivery after replay.
+#   After reverse credit retires, only valid periodic ACK-only status is legal;
+#   no DATA retry or sequence-consuming control may remain.
 # - Timing: Production checksum, RX/TX, monitor, connection logic and FIFOs.
 #   One timeout unit per clock; inherited TB owns clock/collect tasks, checks
 #   stalled application stability and samples accepted SSI handshakes.
@@ -31,7 +33,7 @@ from tests.common.regression_utils import (
     cancel_and_join_tasks, cocotb_filtered_env, run_surf_vhdl_test,
 )
 from tests.protocols.rssi.rssi_test_utils import (
-    build_ack_header, build_null_header, build_rst_header, stream_words_from_header,
+    RSSI_FLAG_ACK, build_ack_header, build_null_header, build_rst_header, stream_words_from_header,
 )
 from tests.protocols.rssi.test_RssiCoreBusy import PARAMETERS as BUSY_PARAMETERS, TB
 from tests.protocols.rssi.test_RssiCoreRxWindow import segment
@@ -97,7 +99,15 @@ async def ahead_ack_releases_reverse_window(dut, base):
             await check_admission(tb, [control(build_ack_header(
                 sequence=(base + 5) & 255, acknowledge=bad_ack))], False)
         await tb.cycle(PARAMETERS["RETRANS_TOUT_G"] + 32)
-        assert not tb.frames, "Already acknowledged server DATA was retransmitted"
+        # The status deadline can expire during this observation. It may
+        # produce ACK-only status, but cannot retransmit retired DATA or spend
+        # another sequence credit. Check every queued frame rather than discard it.
+        for header, beats in tb.frames:
+            assert len(beats) == 1, "Already acknowledged server DATA was retransmitted"
+            assert header.flags == RSSI_FLAG_ACK
+            assert header.sequence == (server_next + 4) & 255
+            assert header.acknowledge == base
+        assert int(dut.u_server.s_txbufferempty.value)
 
         # Original missing SEQ is still available; ACK did not consume it.
         for offset in (1, 2):
@@ -169,7 +179,7 @@ async def ack_only_full_window_keepalive(dut, base, lost):
             await tb.send(tb.peer, segment(seq(index), ack, 4))
             await tb.cycle(64)
         # Observe returned credit before sending a new sequenced NULL.
-        # Lost final ACK repair is a separate, still-open regression.
+        # Lost final ACK/release repair is covered by the dedicated recovery tests.
         returned_credit = tb.wire_history[-1][1]
         assert not returned_credit.busy and returned_credit.acknowledge == seq(8)
         await tb.send_header(build_null_header(sequence=seq(9), acknowledge=ack))

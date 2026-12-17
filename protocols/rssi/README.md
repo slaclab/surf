@@ -26,20 +26,18 @@ armed, BUSY follows pause until the connection closes. RX still observes raw
 pause throughout reset recovery. This avoids a reset-generated BUSY pulse or
 sticky LocalBusy indication without assuming a fixed FIFO recovery latency.
 
-The existing monitor advertises BUSY on outgoing headers and repeats ACKs
-while pressure persists. After draining, a subsequent header communicates
-BUSY=0; an immediate falling-edge notification is not implemented. The
-`LocalBusy` register records sticky history until reset or a new connection.
-See the [BUSY integration coverage](../../tests/protocols/rssi/README.md#fifo-pausebusy-regression)
-for the independent wire-peer regression and its recovery limits.
+The monitor requests an update on both BUSY assertion and release. It repeats
+current ACK/BUSY status while connected, including BUSY=0, so loss of a release
+packet cannot permanently strand a full sender window. A header captured before
+a pressure change cannot retire that change's request. `LocalBusy` remains
+sticky history until reset or a new connection; it is not the current wire bit.
 
-With an RTL client, sustained BUSY while DATA remains unacknowledged can block
-NULL transmission as well as retransmission, eventually causing the server's
-receive-liveness timeout. This inherited limitation is tracked separately in
-[#1580](https://github.com/slaclab/surf/issues/1580); increasing the timeout only
-postpones it. The [wrapper regression](../../tests/protocols/rssi/README.md#wrapper-busy-and-delivery-regression)
-checks exact delivery and continuous connection during bounded BUSY recovery,
-and provides a diagnostic reproduction of the prolonged-stall failure.
+When peer BUSY or outstanding DATA prevents client NULL transmission, the
+client emits ACK-only keepalives without spending sequence credit. The
+[wrapper regression](../../tests/protocols/rssi/README.md#wrapper-busy-and-delivery-regression)
+checks exact delivery through prolonged pressure with real RTL endpoints.
+See [status timing](#keepalive-and-status-timing) for the loss and service bounds;
+these simulations do not establish hardware or Rogue interoperability.
 
 ## Retained retry budgets
 
@@ -61,55 +59,57 @@ TX's `retryExhausted_o` to monitor's `retryExhausted_i`. See the
 This bounds attempts; the shared retry timer's scheduling under continuing
 outgoing traffic and Rogue's count convention remain separate work.
 
-## Keepalive Compatibility Contract
+## Keepalive And Status Timing
 
-This section records the SURF/Rogue implementation compatibility contract for
-an established connection with retransmission/keepalive enabled. The historical
-[SLAC RSSI page](https://confluence.slac.stanford.edu/x/1IyfD) and its attached
-Word document are useful protocol references, but archived versions contain
-DATA/NULL-only timeout wording that does not describe deployed ACK keepalive
-behavior. The live page still needs reconciliation. This is a
-maintained statement of that behavior, not a claim that those references have
-been updated or that a complete reconciled RSSI specification exists.
+With `RETRANSMIT_ENABLE_G=true`, both roles periodically advertise their current
+ACK frontier and BUSY state. With negotiated retransmission timeout R and NULL
+timeout N, the nominal clear period is N/3 and the BUSY period is min(R/2, N/3).
+The monitor multiplies the selected timeout by clocks per unit before division,
+floors the result, and clamps it to at least one clock. The existing conversion
+of `TIMEOUT_UNIT_G * CLK_FREQUENCY_G` to an integer is retained; qualification
+currently covers integral clocks per unit. Fractional conversion error needs
+separate timing qualification.
 
-- **Client NULL generation:** NULLs supply keepalive traffic when the client
-  is transmit-idle. The RTL client and Rogue v6.15.0 postpone NULL transmission
-  when they transmit ACKs, as well as DATA or NULL segments. The idle interval
-  is nominally one third of the negotiated NULL timeout. Receipt of server
-  DATA alone is not the timer refresh; transmitting its ACK is.
-- **Server receive liveness:** accepted DATA, NULL, ACK, or BUSY-bearing traffic
-  refreshes the server's NULL timeout. This includes pure ACKs and ACKs with
-  BUSY set. Continuous server-to-client streaming can therefore remain open
-  with only ACKs in the reverse direction and no client DATA/NULL segments.
-- **Validation and silence:** only traffic accepted by the receiver
-  (`rxValid_i`) qualifies. Stale flag values and rejected frames do not refresh
-  liveness. The server closes the connection when qualifying traffic stops for
-  the negotiated timeout, even if its transmit window has already drained.
-- **Separate mechanisms:** a pure ACK does not consume a DATA sequence number.
-  Sequence advancement is not required to demonstrate receive liveness. BUSY
-  flow control, periodic BUSY ACKs, and retransmission accounting have their
-  own rules; this keepalive correction does not change them. DATA+BUSY legality
-  is a separate receive-validation question.
+DATA/NULL headers can service the deadline. An idle client uses NULL only with
+an empty TX window and clear retained peer BUSY; otherwise it uses ACK-only.
+Servers use ACK-only when no ordinary transmission services the deadline.
+Receiving ACKs does not postpone the transmit deadline or solicit ACK replies.
+This adds idle control traffic, nominally three clear updates per N per endpoint
+before ordinary traffic substitutes for them.
 
-ACK/BUSY timeout refresh was explicitly added in
-[2016](https://github.com/slaclab/surf/commit/b768834bd43c47fc32765de980fe54b3c505a701).
-[PR #1454](https://github.com/slaclab/surf/pull/1454) removed it while adding
-periodic BUSY ACK handling. The removal shipped in v2.74.0 and remains in
-v2.75.0; this branch restores keepalive compatibility while retaining the
-periodic BUSY ACK changes. Rogue's
-[`transportTx()`](https://github.com/slaclab/rogue/blob/e30812114e7e6c338d8ab204d2ec2f61aa1527e8/src/rogue/protocols/rssi/Controller.cpp#L590-L619)
-updates the last-transmit timestamp for ACKs, and
-[`stateOpen()`](https://github.com/slaclab/rogue/blob/e30812114e7e6c338d8ab204d2ec2f61aa1527e8/src/rogue/protocols/rssi/Controller.cpp#L914-L934)
-uses that timestamp to decide when to send NULLs. The RTL client implements the
-corresponding ACK-sensitive idle counter in `RssiMonitor`.
+Both roles close after N of receive silence. Only fully accepted peer traffic
+refreshes that timer; rejected packets and local sends do not. This extends
+receive-silence detection to the RTL client. A real accepted BUSY-to-clear
+transition gives retained DATA a fresh R interval. Repeated clear ACKs neither
+restart that interval nor replenish retry counts.
 
-`test_RssiMonitor.py` checks individual timer inputs and invalid flags.
-`test_RssiCoreKeepalive.py` checks the complete server core against an
-independent Python wire peer, including payload delivery with ACK-only replies
-for several timeout periods followed by silence and timeout. Neither runs the
-Rogue implementation or Ethernet. Sustained server-to-host acceptance through
-the deployed Rogue, Ethernet and FPGA image remains necessary; see the
-[test guide](../../tests/protocols/rssi/README.md#keepalive-compatibility-regression).
+Recovery requires bounded transport stalls and loss. If J bounds local status
+service, D bounds delivery/acceptance, and L is the maximum consecutive lost
+updates, require `(L + 1) * (period + J) + D < N` in both directions. N/3 does
+not promise survival of two losses plus nonzero delay. BUSY has no freshness
+tag: delayed old BUSY can pause a sender again until a current update arrives.
+Unbounded replay cannot be repaired by this wire format. See the
+[Q-06 contract](../../docs/plans/rssi-ack-busy-recovery/q06-contract.md).
+
+Core/wrapper wire formats, public ports and register addresses are unchanged.
+Direct leaf instantiators must additionally connect RX `rxDuplicate_o` to
+monitor `rxDuplicate_i`, and header register `txBusy_o` to monitor `txBusy_i`.
+The latter must be the frozen transmitted value, not live local pressure.
+Rogue's corresponding recovery changes and paired endpoint/hardware acceptance
+remain separate work; this is the SURF behavior, not a deployed-peer guarantee.
+
+## Replacement ACKs
+
+A fully validated duplicate of the most recently accepted DATA/NULL requests
+a replacement ACK once that sequence is covered by the delivery frontier.
+Retained but undelivered DATA does not get acknowledged early. The request
+survives an already constructed header and is retired by a later covering ACK
+snapshot. Repeated duplicates cannot postpone the request. Unknown older
+sequences retain the existing admission policy.
+
+Malformed header/payload byte enables, EOFE, checksum errors and truncated DATA
+must not trigger duplicate responses. A new SOF after truncated DATA starts its
+own frame rather than being consumed as the previous payload.
 
 ## Typical Instantiation
 

@@ -27,7 +27,7 @@ import cocotb
 import pytest
 
 from tests.common.regression_utils import (
-    cancel_and_join_tasks, cocotb_filtered_env, env_flag, run_surf_vhdl_test,
+    cancel_and_join_tasks, cocotb_filtered_env, run_surf_vhdl_test,
 )
 from tests.protocols.rssi.rssi_test_utils import (
     RSSI_FLAG_ACK, build_ack_header, build_data_header, stream_words_from_header,
@@ -300,8 +300,6 @@ def test_RssiCoreAckRecovery_phase():
     run_ack("ack_phase")
 
 
-@pytest.mark.skipif(not env_flag("RUN_RSSI_KNOWN_ISSUE_TESTS", default=False),
-                    reason="ACK/BUSY failures: docs/plans/rssi-drop-investigation/README.md; enable with their fixes")
 @pytest.mark.parametrize("selector", ["lost_ack/words=1"])
-def test_RssiCoreAckRecovery_known(selector):
+def test_RssiCoreAckRecovery_duplicate_data(selector):
     run_ack(selector)

@@ -71,7 +71,8 @@ entity RssiHeaderReg is
       ready_o        : out sl;
       headerLength_o : out positive;
       -- Frozen ACK used by the current header and transmit accounting.
-      txAckSeqN_o : out slv(7 downto 0)
+      txAckSeqN_o : out slv(7 downto 0);
+      txBusy_o    : out sl
       );
 end entity RssiHeaderReg;
 
@@ -240,6 +241,7 @@ begin
    -- Output assignment
    headerData_o <= r.headerData;
    txAckSeqN_o  <= r.rxAckN;
+   txBusy_o     <= r.busy;
    ready_o      <= r.rdy;
 ---------------------------------------------------------------------
 

@@ -178,6 +178,7 @@ begin
          headerData_o   => rdHeaderData,  -- [out]
          ready_o        => headerRdy,     -- [out]
          headerLength_o => headerLength, -- [out]
+         txBusy_o       => open, -- [out]
          txAckSeqN_o    => open); -- [out]
 
    -- Real DUT hookup.

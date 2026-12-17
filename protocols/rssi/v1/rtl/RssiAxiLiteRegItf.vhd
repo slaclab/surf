@@ -41,7 +41,7 @@
 --               0x10 (R)- Status register [5:0]:
 --                   bit(0) : Connection Active
 --                   bit(1) : Maximum retransmissions exceeded retransMax
---                   bit(2) : Null timeout reached (server) r.nullTout
+--                   bit(2) : Receive-silence timeout reached (both roles) r.nullTout
 --                   bit(3) : Error in acknowledgment mechanism
 --                   bit(4) : SSI Frame length too long
 --                   bit(5) : Connection to peer timed out

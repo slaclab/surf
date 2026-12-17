@@ -93,6 +93,8 @@ entity RssiRxFsm is
 
       -- Valid Segment received (1 c-c)
       rxValidSeg_o : out sl;
+      -- Accepted duplicate DATA/NULL already covered by the delivery frontier.
+      rxDuplicate_o : out sl;
 
       -- Segment dropped (1 c-c)
       rxDropSeg_o : out sl;
@@ -177,6 +179,7 @@ architecture rtl of RssiRxFsm is
       --
       segmentWe     : sl;
       duplicateData : sl;
+      duplicateAck  : sl;
 
       -- Packet flags
       rxF : flagsType;
@@ -240,6 +243,7 @@ architecture rtl of RssiRxFsm is
       --
       segmentWe     => '0',
       duplicateData => '0',
+      duplicateAck  => '0',
 
       -- Packet flags
       rxF => (others => ('0')),
@@ -308,6 +312,7 @@ begin
 
    begin
       v := r;
+      v.duplicateAck := '0';
 
       ------------------------------------------------------------
       -- RX Transport side FSM:
@@ -429,6 +434,9 @@ begin
                if (
                   -- Checksum
                   s_chksumOk = '1' and
+                  -- Every non-SYN header must occupy a clean, complete word.
+                  r.tspSsiMaster.keep(FULL_KEEP_C'range) = FULL_KEEP_C and
+                  r.tspSsiMaster.eofe = '0' and
                   -- EACK is not supported by this RSSI profile
                   v.rxF.eack = '0' and
                   -- Check length
@@ -614,7 +622,20 @@ begin
                tailFits := (v.rxSegmentAddr = rxBufferSize_i and
                             tspSsiMaster_i.eof = '1' and tspSsiMaster_i.keep(0) = '1' and
                             tspSsiMaster_i.keep(FULL_KEEP_C'range) <= genTKeep(rxTailBytes_i)(FULL_KEEP_C'range));
-               if (v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G) = '1' or
+               if (tspSsiMaster_i.sof = '1') then
+                  -- A new SOF terminates a truncated segment. Leave that beat
+                  -- unconsumed so WAIT_SOF_S can start its own checksum.
+                  v.tspSsiSlave := SSI_SLAVE_NOTRDY_C;
+                  v.tspState := DROP_S;
+               elsif (tspSsiMaster_i.eofe = '1' or
+                      tspSsiMaster_i.keep(FULL_KEEP_C'range) = 0 or
+                      (tspSsiMaster_i.keep(FULL_KEEP_C'range) and
+                       (tspSsiMaster_i.keep(FULL_KEEP_C'range) + 1)) /= 0 or
+                      (tspSsiMaster_i.eof = '0' and
+                       tspSsiMaster_i.keep(FULL_KEEP_C'range) /= FULL_KEEP_C)) then
+                  -- Partial byte enables are legal only at a clean final word.
+                  v.tspState := DROP_S;
+               elsif (v.rxSegmentAddr(SEGMENT_ADDR_SIZE_G) = '1' or
                    (v.rxSegmentAddr >= rxBufferSize_i and not tailFits)) then
                   -- An oversized duplicate must not validate its ACK either.
                   v.tspState := DROP_S;
@@ -906,6 +927,14 @@ begin
          v.rxLastSeqN    := r.inOrderSeqN;
       end if;
 
+      -- Only a completely accepted, already delivered duplicate requests a
+      -- replacement ACK. Retained but undelivered DATA must not advance ACKs.
+      if (connActive_i = '1' and r.tspState = VALID_S and
+          (r.rxF.data = '1' or r.rxF.nul = '1') and
+          r.rxSeqN = r.inOrderSeqN and r.rxSeqN = v.rxLastSeqN) then
+         v.duplicateAck := '1';
+      end if;
+
       -- Combinatorial outputs before the reset
       rdBuffAddr_o  <= v.txBufferAddr & v.txSegmentAddr(SEGMENT_ADDR_SIZE_G-1 downto 0);
       -- Transport side SSI output
@@ -930,6 +959,7 @@ begin
       rxLastSeqN_o   <= r.rxLastSeqN;
       rxAckN_o       <= r.rxAckN;
       rxValidSeg_o   <= r.segValid;
+      rxDuplicate_o  <= r.duplicateAck;
       rxDropSeg_o    <= r.segDrop;
       chksumEnable_o <= r.chkEn;
       chksumStrobe_o <= r.chkStb;
