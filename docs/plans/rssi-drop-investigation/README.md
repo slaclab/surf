@@ -4,10 +4,14 @@ Trace the 16 December BICEP measurements to independently reproducible sender
 and receiver behavior. Work in `/Users/bareese/surf` on
 `rssi-drop-investigation`, branched from `rssi-rx-fsm-fixes` at `d2051e2d9`.
 Read the v1 review draft from the `rssi-spec` worktree at `4539db26f`.
-The branch now includes the RX occupied-slot NULL guard and default window
-regressions. The earlier uncommitted ACK/window tests and Rogue peer work were
-preserved and extended; all eight uncommitted files were verified intact when
-creating this branch.
+The investigation, RX occupied-slot NULL guard and default window regressions
+were committed as `26e475ff6`. The earlier uncommitted ACK/window tests and
+Rogue peer work were preserved and extended. The follow-up adds ACK
+snapshot accounting and the pure-ACK admission needed for full-window
+keepalive. The companion Rogue branch is `rssi-window-credit` in `~/rogue`.
+It retains fetched `origin/pre-release` at `6f80b8f20` and merges PR 1559's
+`fix-rssi-send-order` head `d53d84ae7` as `318bf605d`. The focused NULL-credit
+follow-up is recorded separately from that merge.
 
 ## Evidence and scope
 
@@ -18,11 +22,17 @@ creating this branch.
   Three visible failures stopped one sequence before repeated NULL, with
   14 accepted / 42 dropped frames over 14 NULL + three DATA replay rounds.
   The initial receive-slot occupancy was not captured.
-- Local installed Rogue: `v6.17.0-4-g6f68bd670` in the `warm-tdm` conda
-  environment, matching the hardware report. The current Rogue source is
-  `07aae2832`; compare against `6f68bd670` before attributing behavior.
+- Measured installed Rogue: `v6.17.0-4-g6f68bd670` in the `warm-tdm` conda
+  environment, matching the hardware report. The initial inspected source was
+  `07aae2832`; new fixes use the separately fetched base above. Tests distinguish
+  the unchanged measured installation from the locally rebuilt library.
 - Existing [full-window investigation](../rssi-null-window/README.md) and
   [tests](../../../tests/protocols/rssi/README.md) provide the starting point.
+- [Relationship to SURF issue 1542](issue-1542.md) maps the earlier full-duplex,
+  stale-ACK and GIL findings to these defects. All measured firmware images
+  include SURF PR 1543, but measured Rogue `6f68bd670` lacks PR 1558's conditional
+  GIL acquisition, which is present in our development base. Account for that
+  software difference in hardware comparisons; its role in BICEP is unproven.
 - Draft rules are review requirements, not a claim of endpoint conformance.
   In particular, duplicate response ACK-04 is an explicit repair obligation.
 
@@ -46,11 +56,20 @@ The measured 325–342 ms BUSY plateau is consistent with this timer. The test
 proves the sender behavior, but initial hardware window occupancy is still
 unknown. It does not identify the initiating event in every board failure.
 
-Remove the Rogue `test_full` gate when every sequenced sender respects shared
-window credit and keepalive still makes progress. Credit acquisition must be
-atomic between application and timer threads. Merely suppressing NULL can
-leave a BUSY peer without incoming liveness traffic; any ACK-only fallback
-also needs qualification against the RTL control-SEQ policy below.
+The companion Rogue fix uses PR 1559's DATA admission and send ordering, with
+a NULL-credit check under the same locks before send-list insertion. Full
+credit converts the timer NULL to an ACK-only keepalive without consuming
+SEQ. The earlier CV/generation prototype is preserved separately and deferred;
+the focused follow-up does not add cancellation guarantees for waiting DATA.
+The baseline fails all four bounded native credit cases. The isolated PR plus
+NULL guard passes those cases and the PR's ACK-window suite. The merged branch
+passes five native RSSI/SRP targets in both Python-enabled and no-Python builds,
+plus all four real UDP peer cases. Results are recorded in Rogue's
+`COMPLETED.md`. At approximately 335 ms,
+four outstanding DATA now produce ACK-only SEQ 105, while three still permit
+NULL SEQ 104. The standalone `test_full` remains opt-in because its default
+installed Rogue can predate this fix; the new native Rogue regression is
+unconditional. See the companion `docs/plans/rssi-window-credit/PLAN.md`.
 
 ### 2. Full-window NULL corrupts RX metadata and can retreat the ACK
 
@@ -97,9 +116,9 @@ the new replay uses four-word payloads to trace individual counter changes.
 
 ### 3. ACK construction can erase unsent ACK progress
 
-[RssiHeaderReg](../../../protocols/rssi/v1/rtl/RssiHeaderReg.vhd) freezes
-`rxAckN` outside header construction. During construction,
-[RssiMonitor](../../../protocols/rssi/v1/rtl/RssiMonitor.vhd) updates
+[RssiHeaderReg](../../../protocols/rssi/v1/rtl/RssiHeaderReg.vhd) captures
+`rxAckN` outside header construction and freezes it during construction. At the
+baseline, [RssiMonitor](../../../protocols/rssi/v1/rtl/RssiMonitor.vhd) updates
 `lastAckSeqN` from the live `rxLastSeqN_i` on every asserted header strobe.
 Consequently the monitor can record more progress than the emitted header
 actually acknowledges and suppress the remaining cumulative ACK timer/request.
@@ -109,10 +128,11 @@ arrive but only the first sequence is ACKed during a 64-clock observation
 (negotiated ACK timeout is four clocks). Gaps 4–15 ACK both. The sweep also
 crosses 255→0. This is a standalone defect: it needs no packet loss or BUSY.
 
-Remove the `ack_phase` gate when the monitor retires only the ACK frontier
-actually captured for transmission, leaving later delivery progress pending.
-Check standalone and piggybacked ACKs and transport backpressure in the repair;
-the present test isolates standalone ACK construction with a ready transport.
+The [ACK snapshot fix](../rssi-ack-accounting/README.md) exports the retained
+header ACK to the monitor. Later delivery remains pending. The `ack_phase`
+gate is removed; leaf, standalone, piggybacked, transport-stall, wrap, reset
+and reconnect cases pass. Restoring only live-sequence retirement makes the
+snapshot tests and integrated piggyback/stalled-header checks fail again.
 
 ### 4. Lost ACK repair is missing for covered duplicates
 
@@ -138,6 +158,14 @@ against that review rule. Even the test's generous 100 ms ACK tolerance exceeds
 the negotiated 5 ms and fails. Idle repair at 333 ms can be later than the
 20 ms × 15 retry budget used on the board. This is a plausible independent
 disconnect mechanism, not a demonstrated explanation for a specific board log.
+
+ACK-only keepalive also exposes why liveness and recovery are separate: if the
+last cumulative ACK/BUSY-release update is lost, the sender can retain all four
+credits and remote BUSY while its pure ACKs keep the server connected. Pure
+ACK receipt does not itself request a replacement ACK. The new admission test
+observes returned credit before sending a new NULL and does not claim to fix
+this lost-release case. Treat ACK repair as required follow-up before calling
+the whole full-window recovery milestone complete.
 
 Remove `lost_ack/words=1` and the two Rogue duplicate gates when covered,
 validated duplicates request a repeated frontier without duplicate delivery or
@@ -167,13 +195,27 @@ report, so this defect currently has no direct hardware attribution.
 
 ## Drops that are not proof of lost application payload
 
-The default `admission_controls` scenario confirms that current RTL rejects
-out-of-order DATA and a pure ACK whose next-send SEQ is beyond current-or-next.
-It also drops otherwise in-order DATA carrying a stale reverse ACK. Ordered
-replay with a current reverse ACK recovers payload exactly once and advances
-the ACK without disconnecting. This follows the shared SEQ/ACK screen in
-`RssiRxFsm.CHECK_S`. Draft Q-03/Q-08 leave independent admission policy open;
-these are characterization controls, not assertions that the policy is ideal.
+Open Rogue [PR 1559](https://github.com/slaclab/rogue/pull/1559), reviewed at
+`d53d84ae7`, addresses an additional sender ordering cause: header stamping and
+transport callbacks can reorder, putting a stale reverse ACK after a newer
+one. Its current implementation adds a separate send-order mutex and atomic
+DATA admission, overlapping the local sender work. It explicitly leaves timer
+NULL credit unresolved. In an isolated source comparison, the PR passes its
+expanded ACK-window suite but fails all four new bounded NULL-credit cases;
+adding only the full-window NULL-to-ACK guard makes those four cases and its
+ACK-window suite pass. That PR is now merged into `rssi-window-credit`, with
+the focused NULL follow-up applied on top and the PR's DATA admission retained.
+See `~/rogue/docs/plans/rssi-window-credit/PR1559.md`.
+
+Baseline `admission_controls` rejects out-of-order DATA and a pure ACK whose
+next-send SEQ is beyond current-or-next. The latter prevents Rogue's ACK-only
+keepalive from maintaining liveness after missing DATA. The
+[pure-ACK admission repair](../rssi-ack-keepalive/README.md) separates that
+control class from forward DATA sequencing, while retaining reverse ACK range,
+checksum and clean single-word framing checks. DATA, NULL and RST keep their
+forward admission rules. This explicitly resolves draft Q-08 for this repair.
+Otherwise in-order DATA carrying a stale reverse ACK still drops; ordered
+replay with a current reverse ACK recovers payload exactly once.
 
 Thus the report's many FPGA drops during successful echo runs need not imply
 application loss. Stock socket overflow is separately established by the
@@ -224,6 +266,19 @@ interpreter was `~/miniforge3/envs/warm-tdm/bin/python`.
   gated window nodes now run by default; ACK/BUSY and Rogue defect gates remain.
   The full default-suite result above predates this RTL change. Hardware
   validation remains outstanding.
+- Combined current RTL default suite: **40 passed, 17 skipped, 15 subtests
+  passed** in 1098.44 seconds using `./.venv/bin/python -m pytest -n 4
+  --dist=worksteal -q tests/protocols/rssi`. This includes snapshot accounting,
+  pure-ACK admission, the committed NULL guard and the new integration tests.
+  The final extra pre-NULL returned-credit assertion was added while this run
+  was active; a separate final wrapping BUSY/loss rerun checks that assertion
+  and passes. Known duplicate-ACK and rejected-BUSY scenarios retain their
+  gates. All seven edited VHDL files pass VSG; focused Python checks pass.
+- Companion Rogue validation passes all five native RSSI/SRP targets in both
+  Python-enabled and no-Python/static builds, plus four actual localhost UDP
+  peer cases. Its lifecycle pytest has one pass and two repository-defined
+  macOS skips. Its docs build and cpplint pass. These separate endpoint checks
+  do not establish actual Rogue-to-RTL interoperability or hardware recovery.
 
 Temporary logs are `/tmp/rssi-investigation-initial.log`,
 `/tmp/rssi-ack-expanded.log`, `/tmp/rssi-window-final.log`,
@@ -233,11 +288,13 @@ Temporary logs are `/tmp/rssi-investigation-initial.log`,
 The guard snapshot is
 `/tmp/surf-rssi-investigation-3ha2bbwy`. These are disposable; the findings,
 source identities, expected outcomes and commands above are the handoff record.
+The combined default-suite log is `/tmp/rssi-combined-default.log`; detailed
+new baselines and focused checks are in the linked ACK accounting/admission
+records and `~/rogue/docs/plans/rssi-window-credit/`.
 
 ## Next steps
 
-Follow the [repair sequence](repair-plan.md): complete sender credit and
-full-window keepalive, repair ACK snapshot accounting before duplicate ACK
-scheduling, retain BUSY only from accepted segments, and qualify the combined
-implementation. The plan identifies the pure-ACK admission decision, per-fix
-acceptance tests, cross-version comparisons and hardware capture requirements.
+Follow the [repair sequence](repair-plan.md): qualify the combined sender
+credit, pure-ACK keepalive and ACK snapshot repairs, then address duplicate ACK
+scheduling and retain BUSY only from accepted segments. Those two defects keep
+their explicit gates. Hardware capture and acceptance remain outstanding.

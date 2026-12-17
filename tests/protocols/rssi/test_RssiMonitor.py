@@ -25,6 +25,8 @@
 #   must still time out. Local BUSY must request an immediate ACK and then
 #   periodic BUSY ACKs at the RSSI page's recommended Retransmission
 #   Timeout/2 cadence.
+#   ACK bookkeeping retires the transmitted snapshot, preserving receive
+#   progress during long header strobes and discarding old connection state.
 # - Timing: Samples are taken after the default `TPD_G` output delay.  Timeout
 #   thresholds are small deterministic cycle counts, and each test uses direct
 #   cycle waits rather than real-time delays so failures map cleanly to counter
@@ -78,6 +80,7 @@ class TB:
         self._set_param_defaults()
         self._set_flag_defaults()
         self.dut.rxLastSeqN_i.setimmediatevalue(0)
+        self.dut.txAckSeqN_i.setimmediatevalue(0)
         self.dut.rxWindowSize_i.setimmediatevalue(4)
         self.dut.txBufferEmpty_i.setimmediatevalue(1)
         self.dut.rxValid_i.setimmediatevalue(0)
@@ -128,6 +131,7 @@ class TB:
             assert int(self.dut.sndAck_o.value) == 0
 
     async def pulse_ack_sent(self) -> None:
+        self.dut.txAckSeqN_i.value = int(self.dut.rxLastSeqN_i.value)
         self.dut.ackHeadSt_i.value = 1
         await self.cycle()
         self.dut.ackHeadSt_i.value = 0
@@ -234,6 +238,53 @@ async def local_busy_generates_periodic_ack_after_cumulative_timeout_test(dut):
     await tb.expect_no_ack(cycles=6)
     await tb.wait_for_ack(cycles=6)
     assert int(dut.sndAck_o.value) == 1
+
+
+@cocotb.test()
+@cocotb.parametrize(strobe=["ackHeadSt_i", "dataHeadSt_i", "nullHeadSt_i", "rstHeadSt_i"])
+async def header_snapshot_preserves_later_ack_progress(dut, strobe):
+    tb = TB(dut)
+    await tb.reset(connected=False)
+    dut.paramNullSegTout_i.value = 1000
+    dut.paramMaxCumAck_i.value = 1
+    dut.rxLastSeqN_i.value = 254
+    await tb.cycle(2)
+    dut.connActive_i.value = 1
+    await tb.cycle(2)
+
+    # The first strobe edge already has newer RX progress than the frozen
+    # header. More progress crosses wrap while the same header remains active.
+    dut.txAckSeqN_i.value = 254
+    dut.rxLastSeqN_i.value = 255
+    getattr(dut, strobe).value = 1
+    await tb.cycle(2)
+    dut.rxLastSeqN_i.value = 0
+    await tb.cycle(8)
+    getattr(dut, strobe).value = 0
+    await tb.wait_for_ack(3)
+
+    # An actual covering snapshot retires the obligation, without generating
+    # ACK-for-ACK traffic once the header completes.
+    dut.txAckSeqN_i.value = 0
+    getattr(dut, strobe).value = 1
+    await tb.cycle(3)
+    getattr(dut, strobe).value = 0
+    await tb.expect_no_ack(8)
+
+    # Close while a stale header snapshot exists. A fresh connection starts
+    # from its new initial sequence, not the previous outstanding obligation.
+    dut.rxLastSeqN_i.value = 1
+    getattr(dut, strobe).value = 1
+    await tb.cycle()
+    dut.connActive_i.value = 0
+    await tb.cycle(2)
+    getattr(dut, strobe).value = 0
+    dut.rxLastSeqN_i.value = 73
+    await tb.cycle(2)
+    dut.connActive_i.value = 1
+    await tb.expect_no_ack(8)
+    dut.rxLastSeqN_i.value = 74
+    await tb.wait_for_ack(3)
 
 
 PARAMETER_SWEEP = [pytest.param({}, id="server_monitor")]

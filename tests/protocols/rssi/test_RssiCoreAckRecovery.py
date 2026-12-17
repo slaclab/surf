@@ -183,12 +183,14 @@ async def admission_controls(dut):
         dropped = int(core.s_dropcntreg.value)
 
         # Lose peer DATA peer_seq before the DUT. Its successor and the
-        # sender's next-send ACK arrive beyond the current admission window.
+        # sender's next-send ACK arrive beyond the current receive frontier.
+        # DATA must remain ordered; a pure ACK consumes no receive slot and
+        # its independent, valid reverse ACK is still useful.
         await tb.send(tb.peer, segment(peer_seq + 1, reverse_ack, 1))
         await tb.send_header(build_ack_header(sequence=peer_seq + 2, acknowledge=reverse_ack))
         await tb.cycle(64)
-        assert int(core.s_dropcntreg.value) == dropped + 2
-        assert int(core.s_validcntreg.value) == valid
+        assert int(core.s_dropcntreg.value) == dropped + 1
+        assert int(core.s_validcntreg.value) == valid + 1
         assert not tb.received_app
         for seq in (peer_seq, peer_seq + 1):
             await tb.send(tb.peer, segment(seq, reverse_ack, 1))
@@ -232,8 +234,12 @@ def test_RssiCoreAckRecovery():
     run_ack("lost_ack/words=0|rejected_busy/busy=False|admission_controls")
 
 
+def test_RssiCoreAckRecovery_phase():
+    run_ack("ack_phase")
+
+
 @pytest.mark.skipif(not env_flag("RUN_RSSI_KNOWN_ISSUE_TESTS", default=False),
                     reason="ACK/BUSY failures: docs/plans/rssi-drop-investigation/README.md; enable with their fixes")
-@pytest.mark.parametrize("selector", ["ack_phase", "lost_ack/words=1", "rejected_busy/busy=True", "rejected_busy_release"])
+@pytest.mark.parametrize("selector", ["lost_ack/words=1", "rejected_busy/busy=True", "rejected_busy_release"])
 def test_RssiCoreAckRecovery_known(selector):
     run_ack(selector)

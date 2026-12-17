@@ -156,16 +156,32 @@ retries, with the link still open. See the
 [test_RssiCoreAckRecovery.py](test_RssiCoreAckRecovery.py) uses the real server
 and an independent wire peer. Default controls cover repeated NULL after ACK
 loss (including sequence zero), rejection of a corrupt non-BUSY ACK, and
-recovery after out-of-order DATA, an ahead-of-frontier ACK, and a stale reverse
-ACK. The latter characterize current admission policy; the draft leaves
-independent control admission open. Their retries are spaced to isolate them
-from the ACK construction race.
+recovery after out-of-order DATA and a stale reverse ACK. Pure ACKs carry
+independent reverse-direction progress and remain admissible with an
+ahead-of-frontier sequence. DATA retries are spaced to isolate admission
+from ACK construction timing.
 
-Opt-in cases expose missing final ACKs for two closely spaced DATA frames,
-missing replacement ACKs for duplicate DATA, and corrupt BUSY assertion/release
-changing retry behavior. The ACK timing sweep covers 0–15 idle clocks, with
-ordinary and wrapping sequence numbers. Observation budgets include the
-header/checksum/FIFO pipeline; they do not certify the draft's precise deadline.
+The default ACK timing sweep covers 0–15 idle clocks between two DATA frames,
+with ordinary and wrapping sequence numbers. The monitor retires the ACK
+snapshot encoded by the header, preserving receive progress made during
+header construction. [test_RssiCoreAckAccounting.py](test_RssiCoreAckAccounting.py)
+adds bidirectional piggyback timing, a DATA header held by real transport FIFO
+backpressure, and reset or close/reopen during that hold. Header-register and monitor
+unit tests check snapshot alignment on the first strobe cycle and close/reopen.
+See the [design record](../../../docs/plans/rssi-ack-accounting/README.md).
+
+[test_RssiCoreAckKeepalive.py](test_RssiCoreAckKeepalive.py) holds a four-credit
+sender window under real receiver BUSY for four NULL periods, with and without
+lost DATA and with sequence wrap. ACK-only keepalives use next-send SEQ without
+allocating a receive slot; a valid reverse ACK still frees the server TX window.
+Malformed/checksum/reverse-ACK controls retain rejection, drain/replay checks
+exact SSI payload, and subsequent silence must still close the connection.
+See the [admission decision](../../../docs/plans/rssi-ack-keepalive/README.md).
+
+Opt-in cases still expose missing replacement ACKs for duplicate DATA and
+corrupt BUSY assertion/release changing retry behavior. Observation budgets
+include the header/checksum/FIFO pipeline; they do not certify the draft's
+precise deadline.
 
 [test_RssiCoreWindowReplay.py](test_RssiCoreWindowReplay.py) distinguishes
 accepted frames from delivered payload and traces cumulative ACKs. Default

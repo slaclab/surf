@@ -29,6 +29,8 @@
 #   request is sampled after the module's registered one-cycle response, which
 #   matches the timing assumed by `RssiTxFsm` when it asks for a header word
 #   before checksum insertion.
+#   The accounting snapshot must match the encoded ACK from the first strobe
+#   cycle through a prolonged header read, including wrap and reset.
 
 import cocotb
 import pytest
@@ -254,6 +256,39 @@ async def unmapped_header_address_returns_not_ready_test(dut):
     word, ready, _ = await tb.read_header_word("nullHeadSt_i", 3)
     assert ready == 1
     assert word == 0
+
+
+@cocotb.test()
+@cocotb.parametrize(strobe=["ackHeadSt_i", "dataHeadSt_i", "nullHeadSt_i", "rstHeadSt_i", "synHeadSt_i"])
+async def accounting_snapshot_matches_encoded_ack(dut, strobe):
+    tb = TB(dut)
+    await tb.reset()
+    await tb.capture_inputs(ack=1, busy=0, tx_seq=88, rx_ack=254)
+    assert int(dut.txAckSeqN_o.value) == 254
+    getattr(dut, strobe).value = 1
+    for incoming in (255, 0, 1):
+        dut.rxAckN_i.value = incoming
+        for _ in range(3):
+            await tb.cycle()
+            assert int(dut.txAckSeqN_o.value) == 254
+            assert (int(dut.headerData_o.value) >> 32) & 255 == 254
+
+    tb.clear_header_selects()
+    await tb.cycle()
+    assert int(dut.txAckSeqN_o.value) == 1
+    getattr(dut, strobe).value = 1
+    await tb.cycle()
+    assert (int(dut.headerData_o.value) >> 32) & 255 == 1
+    dut.rst_i.value = 1
+    await tb.cycle()
+    assert int(dut.txAckSeqN_o.value) == 0
+    assert int(dut.headerData_o.value) == 0
+    tb.clear_header_selects()
+    dut.rst_i.value = 0
+    await tb.capture_inputs(ack=1, busy=0, tx_seq=91, rx_ack=73)
+    word, ready, _ = await tb.read_header_word(strobe, 0)
+    assert ready and (word >> 32) & 255 == 73
+    assert int(dut.txAckSeqN_o.value) == 73
 
 
 PARAMETER_SWEEP = [pytest.param({}, id="default_header_sizes")]
