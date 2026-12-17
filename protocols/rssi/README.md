@@ -291,6 +291,6 @@ Broader core and wrapper regressions remain opt-in. A passing default run does
 not establish complete retransmission, backpressure, or wrapper integration
 coverage.
 
-Simulation does not establish FPGA resource use or timing closure. In
-particular, compare synthesis/timing reports for representative window and
-segment sizes before treating this critical-path review as complete.
+Simulation does not establish FPGA resource use or timing closure. Check
+synthesis and timing reports for the window and segment sizes used by your
+target.
