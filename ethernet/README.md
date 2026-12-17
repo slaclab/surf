@@ -8,6 +8,7 @@ This tree contains Ethernet MAC, framing, IP/UDP, RoCEv2, and high-speed Etherne
 - `GigEthCore/`, `TenGigEthCore/`, `XauiCore/`, `XlauiCore/`, and `Caui4Core/`: speed and PHY-family specific Ethernet cores.
 - `RawEthFramer/`: raw Ethernet frame transmit/receive support.
 - `IpV4Engine/`: ARP, ICMP, IGMP, IPv4 receive/transmit, and demux helpers.
+- `LldpEngine/`: LLDP (IEEE 802.1AB) transmitter that announces the board to the link partner.
 - `UdpEngine/`: UDP protocol support.
 - `RoCEv2/`: RDMA over Converged Ethernet v2 support.
 

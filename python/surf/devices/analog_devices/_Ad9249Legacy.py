@@ -14,7 +14,6 @@
 #-----------------------------------------------------------------------------
 
 import pyrogue as pr
-import rogue.interfaces.memory as rim
 
 
 __all__ = [
@@ -132,7 +131,15 @@ class Ad9249ReadoutGroup(pr.Device):
             bitSize=1,
             bitOffset=0,
             base=pr.UInt,
-            function=pr.RemoteCommand.touch))
+            function=self._freeze_debug))
+
+    def _freeze_debug(self, cmd: pr.RemoteCommand, arg: int) -> None:
+        """Complete each freeze or release write before returning."""
+        pr.RemoteCommand.touch(cmd, arg)
+        # Rogue 6.8.2 through 6.13 drops checkEach in RemoteCommand.set().
+        # On older APIs, check only this command, leaving bulk reads pending.
+        if not hasattr(self, 'waitBlocks'):
+            self.checkBlocks(recurse=False, variable=cmd)
 
     @staticmethod
     def setDelay(var, value, write):
@@ -144,30 +151,25 @@ class Ad9249ReadoutGroup(pr.Device):
     def getDelay(var, read):
         return var.dependencies[0].get(read=read)
 
-    def readBlocks(self, *, recurse=True, variable=None, checkEach=False, index=-1, **kwargs):
+    def readBlocks(self, *, recurse=True, variable=None, **kwargs):
         """
         Perform background reads
         """
-        checkEach = checkEach or self.forceCheckEach
-
+        # Delegate to pr.Device.readBlocks so the per-version wait flags (checkEach, waitEach,
+        # forceWaitEach) are handled by rogue itself; this override only adds the debug freeze
         if variable is not None:
             freeze = isinstance(variable, list) and any(v.name.startswith('AdcChannel') for v in variable)
+        else:
+            freeze = True
+
+        try:
             if freeze:
                 self.FreezeDebug(1)
-            pr.startTransaction(variable._block, type=rim.Read, checkEach=checkEach, variable=variable, index=index, **kwargs)
+            super().readBlocks(recurse=recurse, variable=variable, **kwargs)
+        finally:
+            # A write can reach the latch even if its response fails.
             if freeze:
                 self.FreezeDebug(0)
-
-        else:
-            self.FreezeDebug(1)
-            for block in self._blocks:
-                if block.bulkOpEn:
-                    pr.startTransaction(block, type=rim.Read, checkEach=checkEach, **kwargs)
-            self.FreezeDebug(0)
-
-            if recurse:
-                for key,value in self.devices.items():
-                    value.readBlocks(recurse=True, checkEach=checkEach, **kwargs)
 
 
 class AdcTester(pr.Device):

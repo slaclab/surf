@@ -7,6 +7,7 @@ if {  $::env(VIVADO_VERSION) > 0.0} {
    loadRuckusTcl "$::DIR_PATH/EthMacCore"
    loadRuckusTcl "$::DIR_PATH/GigEthCore"
    loadRuckusTcl "$::DIR_PATH/IpV4Engine"
+   loadRuckusTcl "$::DIR_PATH/LldpEngine"
    loadRuckusTcl "$::DIR_PATH/RawEthFramer"
    loadRuckusTcl "$::DIR_PATH/TenGigEthCore"
    loadRuckusTcl "$::DIR_PATH/UdpEngine"
