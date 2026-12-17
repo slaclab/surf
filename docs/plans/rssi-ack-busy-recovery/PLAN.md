@@ -39,6 +39,59 @@ Cover wrap, repeated loss, idle ACK traffic, backpressure and silence timeout.
 Run VSG, focused pytest/cocotb, then the default RSSI suite after integration.
 Native Rogue validation needs both Python and no-Python builds and the wire peer.
 
+## Active follow-up: ownership and software recovery
+
+The user authorized parallel work in the main `~/surf` and `~/rogue`
+workspaces on 2026-12-17. SURF stays on `rssi-ack-busy-recovery`; Rogue now has
+its own `rssi-ack-busy-recovery` branch based on R1 `fa36e8f17`. The user has
+authorized committing and pushing this checkpoint. Rogue #1559's checked RSSI
+source matches R1 apart from R1's NULL-credit guard and its test target; generic
+upstream differences still need synchronization before final qualification.
+
+- A stalled committed retry can outlive ACK retirement and RAM-slot reuse.
+  The directed leaf test reproduced payload corruption on unchanged RTL.
+  The local TX fix keeps that active retry slot unavailable to application
+  writes through header/payload capture; it adds no interface or state.
+  All 43 TX leaf cases (eight new ownership cases) and the real-core/FIFO
+  overlap case pass; see [ownership evidence](tx-ownership.md). This correction
+  remains within S2's planned scope.
+- [Retry scheduling](retry-scheduling.md) has a finite-credit bound under
+  bounded local service and no BUSY transitions. Four real-core cases pass;
+  no timer-policy change was needed. The bound is not a per-entry R guarantee.
+- The two-real-core [simultaneous-pressure regression](duplex-pressure.md)
+  passes both ordinary/wrapping cases: both full windows survive 4*N under
+  ACK-only status, then recover after clear losses in both directions with
+  exact delivery and no duplicates (305.35 s, XML counts checked).
+- Rogue R2 implements the corresponding validated admission, duplicate
+  request, periodic status, silence and retry rules, preserving OOO buffering
+  and PR #1559 send ordering. It also fixes a reproduced crash when an
+  immediate retry ACK leaves a Python-owned frame's final reference without
+  GIL-aware cleanup. This is a local correction within R2, not an ownership
+  redesign. Its repository-local plan records six failing recovery controls,
+  19 final recovery cases, and the failing/passing isolated Python-frame test.
+  Final native matrices pass seven Python-enabled and six no-Python targets;
+  existing Python integration reports one UDP lifecycle pass and seven macOS
+  skips. These are native/in-memory/software-pair results, not RTL pairing.
+
+Final SURF validation against the current RTL: **58 pytest targets passed,
+14 expected skips and 15 passing subtests** in 1161.42 s
+(`/tmp/rssi-followup-suite.log`). This integrated run excluded the new duplex
+file to avoid concurrent builds while its focused two-target run finished.
+Together they cover all **60 default passing targets**. Result XML confirms
+321 executed cocotb cases in the integrated run and two duplex cases, with no
+failures, unfinished files or zero-case selections. This run includes the
+earlier timer arithmetic correction and the final RAM ownership fix.
+
+```bash
+./.venv/bin/python -m pytest -n 4 --dist=worksteal -q tests/protocols/rssi --ignore=tests/protocols/rssi/test_RssiCoreDuplexRecovery.py
+./.venv/bin/python -m pytest -n 0 -q tests/protocols/rssi/test_RssiCoreDuplexRecovery.py
+```
+
+Edited TX RTL passes VSG; all four edited/new Python regressions pass flake8.
+Documentation links and whitespace checks pass. No gates were removed.
+Live Rogue to RTL pairing, Linux-specific lifecycle tests and FPGA
+qualification remain separate from endpoint simulations/native tests.
+
 ## Current slice: replacement ACK and lost-release recovery
 
 Implemented on `rssi-ack-busy-recovery`, above `cb2ec772d`, in this change.

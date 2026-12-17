@@ -413,8 +413,12 @@ begin
       -- /////////////////////////////////////////////////////////
 
       ------------------------------------------------------------
-      -- Buffer full if next slot is occupied
-      if (r.windowArray(conv_integer(v.rxBufferAddr)).occupied = '1') then
+      -- ACK retirement releases sequence credit, but a committed retry still
+      -- owns its payload and final-word metadata until emission completes.
+      -- Keep application writes out of that slot even after occupied clears.
+      if (r.windowArray(conv_integer(v.rxBufferAddr)).occupied = '1' or
+          ((r.tspState = RESEND_H_S or r.tspState = RESEND_DATA_S) and
+           r.rxBufferAddr = r.txBufferAddr)) then
          v.bufferFull := '1';
       else
          v.bufferFull := '0';

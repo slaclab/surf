@@ -23,10 +23,10 @@ The linked investigation remains a historical record of those failures.
 | --- | --- | --- | --- |
 | Window credit and occupied RX slots | New NULL cannot overwrite unread DATA; implemented in #1596. | Timer NULL credit and ACK-only fallback implemented in #1646, on #1559 send ordering/admission. | Final synchronized heads, actual paired endpoints and board acceptance. |
 | Transmitted ACK accounting and ACK-only admission | Frozen ACK snapshot and validated pure-ACK admission implemented in #1596. | Preserve #1559 ordering and the NULL-credit follow-up. | Mixed-version checks under lost forward DATA and full windows. |
-| Duplicate replacement ACKs | Retention across frozen/stalled headers implemented in `rssi-ack-busy-recovery`. | Recovery follow-up remains to implement for DATA/NULL. | Real Rogue pairing and combined stress. |
-| Accepted BUSY state | Retained only on complete RX acceptance; malformed duplicate framing tightened. | Full admission review and recovery follow-up remain; checksum-only checks are insufficient. | Rejected sequences/payloads must not apply BUSY or reverse ACK effects. |
-| Lost BUSY release and receive silence | Periodic current status, blocked-client ACK fallback and both-role silence timeout implemented. | Matching periodic recovery, receive-silence and transition-only retry resumption remain. | Both receivers pressured, lost/reordered status, deployment service bounds. |
-| Retry accounting and timing | Additional-retry budgets retained per slot; unchanged ACKs cannot replenish them. | Reconcile original-inclusive counting with the selected additional-retry contract and preserve survivors. | Retry scheduling under sustained DATA, timer conversion and ownership checks below. |
+| Duplicate replacement ACKs | Retention across frozen/stalled headers implemented in `rssi-ack-busy-recovery`. | DATA/NULL request retention implemented on Rogue R2, including held headers and wrap. | Real Rogue/RTL pairing and combined stress. |
+| Accepted BUSY state | Retained only on complete RX acceptance; malformed duplicate framing tightened. | Established framing/sequence/reverse-ACK admission now precedes ACK/BUSY effects; existing OOO buffering preserved. | Combined endpoints and broader handshake/old-sequence policy remain unqualified. |
+| Lost BUSY release and receive silence | Periodic current status, blocked-client ACK fallback and both-role silence timeout implemented. | Matching status/silence/transition rules and empty-clear-client NULL eligibility implemented. | Actual Rogue/RTL loss/reordering and deployment service bounds. |
+| Retry accounting and timing | Additional-retry budgets retained per slot; unchanged ACKs cannot replenish them. | Additional-retry semantics and convert-before-divide arithmetic implemented; partial ACKs preserve survivors. | Hardware service bounds and remaining timing qualification below. |
 
 SURF #1456 has merged; [#1596](https://github.com/slaclab/surf/pull/1596)
 now targets `pre-release`. [Rogue #1646](https://github.com/slaclab/rogue/pull/1646)
@@ -35,32 +35,43 @@ still targets [#1559](https://github.com/slaclab/rogue/pull/1559)'s
 The old `rssi-window-credit` development history and its discarded prototype
 are not substitutes for the focused PR branches.
 
-The SURF recovery work is committed as `cb2ec772d` and `db673a1c0`.
-[Its plan](../rssi-ack-busy-recovery/PLAN.md) records 55 default pytest targets
-covered across the full run and focused assertion rerun, 14 expected skips,
-and the subsequent arithmetic-package correction with six passing monitor
-targets. The full integration suite was not repeated after that correction.
-Earlier Rogue native/UDP-peer checks qualify the source identities recorded
-in its `docs/plans/rssi-window-credit/COMPLETED.md`, not newly advanced PR heads.
-No combined Rogue/RTL or fixed-hardware acceptance is claimed.
+The preceding SURF recovery work is committed as `cb2ec772d` and `db673a1c0`;
+this checkpoint adds the ownership/scheduling/duplex follow-up.
+[Its plan](../rssi-ack-busy-recovery/PLAN.md) records current validation:
+58 targets passed in the integrated run plus two focused duplex targets,
+14 expected skips and 15 passing subtests. This covers the final RAM-slot
+guard and earlier arithmetic-package correction. XML confirms 323 actual
+cocotb cases across the two runs, with no empty selections.
+Current Rogue R2 passes seven Python-enabled and six no-Python native targets,
+plus one supported UDP lifecycle check; seven existing macOS skips remain.
+No actual Rogue/RTL pairing or fixed-hardware acceptance is claimed.
 
 ## Remaining work and PR ownership
 
-1. **SURF payload lifetime:** hold a retry after header construction, retire its
-   slot by ACK, then reuse that RAM for new application DATA. Prove the held
-   retry retains its original payload. This is an unverified risk, not yet a
-   demonstrated defect. Test with S2; use the split criteria if a redesign is
-   needed.
-2. **SURF retry scheduling:** bound retry delay for older outstanding DATA while
-   newer DATA/NULL continue. The shared timer can restart on header activity;
-   bounded retry counts alone do not prove bounded service. Test with S2.
-3. **Rogue recovery parity:** implement R2's accepted-state, replacement-ACK,
+1. **SURF payload lifetime:** the stalled-retry test reproduced corruption when
+   ACK retirement allowed immediate RAM reuse. A local active-slot guard is
+   implemented on S2, with eight ownership cases passing in the full TX leaf
+   target. Real-core/FIFO overlap and the final integrated run also pass;
+   see [ownership evidence](../rssi-ack-busy-recovery/tx-ownership.md).
+2. **SURF retry scheduling:** four new real-core cases demonstrate a finite
+   credit bound while newer DATA postpones the shared timer. No scheduler
+   change is needed under the stated bounded-service/no-BUSY-transition
+   assumptions. The [analysis](../rssi-ack-busy-recovery/retry-scheduling.md)
+   does not claim a per-entry R deadline or measured hardware bound.
+3. **Rogue recovery parity:** R2 implements accepted-state, replacement-ACK,
    periodic status, silence and retry behavior against the
    [Q-06 contract](../rssi-ack-busy-recovery/q06-contract.md), preserving R1/#1559.
-   Recheck current upstream handling of frame lifetime/GIL and waiting-producer
-   reset/stop before treating historical concerns as unfixed defects.
-4. **Combined stress and gates:** add simultaneous pressure/loss coverage and
-   audit remaining AXI-Lite/core/wrapper/multi-stream gates. Promote passing
+   This is in main `~/rogue` on its new `rssi-ack-busy-recovery` branch,
+   based on R1 `fa36e8f17`; native negative controls reproduced the initial
+   six recovery failures before source edits. Python/no-Python native matrices
+   pass, and a local GIL-aware cleanup fixes a reproduced immediate-retry-ACK
+   crash with a Python-owned frame. Linux-only send-order/ownership and broader
+   waiting-producer reset/stop behavior still need qualification; no
+   connection-generation redesign was added.
+4. **Combined stress and gates:** simultaneous full-window pressure and lost
+   BUSY-release coverage now passes between two real RTL endpoints, including
+   wrap and exact bidirectional drain. Audit remaining
+   AXI-Lite/core/wrapper/multi-stream gates and add actual Rogue pairing. Promote passing
    cases; assign distinct reproduced defects rather than counting each skipped
    target as a separate bug or PR.
 5. **Qualification:** fractional clocks-per-time-unit, bounded status service,
@@ -71,6 +82,15 @@ Older-sequence/history admission, sequence lifetime across wrap/reconnect and
 handshake confirmation remain protocol-design follow-ups, not additions to the
 current recovery PRs. Unassigned PRBS/fragmentation failures must be investigated
 on their evidence rather than assumed fixed by RSSI connection recovery.
+
+The current default collection has 14 gated pytest targets: one AXI-Lite
+register target, six direct-core targets, four wrapper configurations, and
+three multi-stream targets. This is an inventory, not 14 confirmed defects.
+Their generic known-issue reasons need current evidence and durable references.
+Several integration targets use the unqualified R=16/N=48 timing combination;
+separate service-budget failures from logic defects before promoting them.
+The new ownership/scheduling/duplex results do not qualify those skipped
+scenarios. No gates were removed in this follow-up.
 
 ## Verification method
 

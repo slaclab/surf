@@ -41,6 +41,8 @@
 #   per retained DATA/NULL entry, survive partial ACKs and BUSY, and reset on
 #   disconnect or slot reuse. Limits one and two include the final legal retry.
 #   A header already committed before BUSY/ACK still carries its piggyback ACK.
+#   ACK retirement cannot release RAM/metadata still owned by a stalled retry:
+#   cover header/payload stalls, sequence wrap, final keep, and reset/disconnect.
 # - Timing: Output checks start with `TREADY` asserted, then present checksum
 #   valid after the DUT's checksum request so the header RAM path is sampled
 #   after its registered update.  Tests observe complete accepted transport
@@ -52,7 +54,7 @@ from cocotb.triggers import FallingEdge, Timer
 
 from tests.common.regression_utils import sample_after_tpd
 
-from tests.common.regression_utils import run_surf_vhdl_test
+from tests.common.regression_utils import cancel_and_join_tasks, run_surf_vhdl_test
 from tests.protocols.rssi.rssi_test_utils import (
     RssiParams,
     build_ack_header,
@@ -1146,3 +1148,128 @@ async def committed_retry_header_preserves_piggyback_ack(dut, retire_with_ack):
         assert not int(dut.retryExhausted_o.value)
         dut.remoteBusy_i.value = 0
         await budget_exhaust(tb)
+
+
+@cocotb.test(timeout_time=40, timeout_unit="us")
+@cocotb.parametrize(base=[18, 254])
+async def retired_retry_slot_preserves_payload_until_emission(dut, base):
+    tb = await TB.create(dut, init_sequence=base)
+    originals = []
+    for index in range(4):
+        originals.append(await budget_frame(tb, payload=0xA000 + index))
+    dut.mAxisTReady.value = 0
+    await tb.pulse("sndResend_i")
+    await tb.provide_checksum_after_strobe()
+    await tb.cycle(12)
+    await _pulse_ack(tb, (base + 3) & 255)
+    await tb.cycle(12)
+    assert int(dut.bufferEmpty_o.value)
+    # All credits have retired, but slot zero still owns the held retry's RAM.
+    producer = cocotb.start_soon(send_contiguous_frame(
+        tb.source, [SsiBeat(data=0xBEEF1234, keep=15, sof=1, last=1)], clk=tb.clk))
+    try:
+        await tb.cycle(24)
+        frame = await tb.recv_frame_selected_fields(
+            fields=("mAxisTData", "mAxisTKeep", "mAxisTLast", "mAxisSof", "mAxisEofe"))
+        assert frame[1]["mAxisTData"] == originals[0][1]["mAxisTData"], "Retired slot overwrote a committed retry"
+        assert frame[1]["mAxisTKeep"] == 255
+        assert frame[1]["mAxisTLast"] == 1 and frame[1]["mAxisSof"] == 0
+        assert frame[1]["mAxisEofe"] == 0
+        assert parse_header(protocol_bytes_from_stream_word(frame[0]["mAxisTData"])).sequence == base
+        await producer
+        await tb.finish_checksum()
+        await tb.provide_checksum_after_strobe()
+        fresh = await tb.recv_frame_selected_fields(
+            fields=("mAxisTData", "mAxisTKeep", "mAxisTLast", "mAxisSof", "mAxisEofe"))
+        assert fresh[1]["mAxisTData"] == 0xBEEF1234 and fresh[1]["mAxisTKeep"] == 15
+        assert parse_header(protocol_bytes_from_stream_word(fresh[0]["mAxisTData"])).sequence == (base + 4) & 255
+        await tb.finish_checksum()
+    finally:
+        await cancel_and_join_tasks([producer])
+
+
+@cocotb.test(timeout_time=40, timeout_unit="us")
+@cocotb.parametrize(stage=[0, 1], terminate=[0, 1, 2])
+async def retired_retry_multibeat_ownership(dut, stage, terminate):
+    tb = await TB.create(dut, init_sequence=254)
+    fields = ("mAxisTData", "mAxisTKeep", "mAxisTLast", "mAxisSof", "mAxisEofe")
+    expected = [0x1122334400000000 + i for i in range(4)]
+    task = cocotb.start_soon(tb.recv_frame_selected_fields(fields=fields))
+    await _send_contiguous_frame_after_tpd(tb.source, [
+        SsiBeat(data=word, keep=31 if i == 3 else 255, sof=int(i == 0), last=int(i == 3))
+        for i, word in enumerate(expected)], clk=tb.clk)
+    await tb.provide_checksum_after_strobe()
+    original = await task
+    await tb.finish_checksum()
+    await tb.cycle(4)
+    for i in range(3):
+        await budget_frame(tb, payload=0xA100 + i)
+    captured = []
+
+    async def capture():
+        # SSI pause allows already committed beats to finish. Observe every
+        # valid pulse, including that bounded pipeline tail after asserting pause.
+        for _ in range(256):
+            await FallingEdge(tb.clk)
+            await Timer(1, unit="ns")
+            if int(dut.mAxisTValid.value):
+                captured.append({field: int(getattr(dut, field).value) for field in fields})
+
+    watch = cocotb.start_soon(capture())
+    producer = None
+    try:
+        dut.mAxisTReady.value = 0
+        await tb.pulse("sndResend_i")
+        await tb.provide_checksum_after_strobe()
+        if stage:
+            dut.mAxisTReady.value = 1
+            for _ in range(32):
+                await tb.cycle()
+                if len(captured) >= 2:
+                    dut.mAxisTReady.value = 0
+                    break
+            else:
+                raise AssertionError("Retry payload did not start")
+        await tb.cycle(8)
+        assert len(captured) < len(original), "Retry finished before ownership overlap"
+        await _pulse_ack(tb, 1)
+        await tb.cycle(12)
+        producer = cocotb.start_soon(send_contiguous_frame(tb.source, [
+            SsiBeat(data=0xFFFFFFFF00000000 + i, keep=255, sof=int(i == 0), last=int(i == 3))
+            for i in range(4)], clk=tb.clk))
+        await tb.cycle(24)
+        assert not producer.done(), "Application reused active retry RAM"
+        if terminate:
+            # Reset/disconnect releases the pin and discards the old frame.
+            dut.connActive_i.value = 0
+            if terminate == 2:
+                dut.axisRst.value = 1
+            producer.cancel()
+            tb.source.set_idle()
+            dut.chksumValid_i.value = 0
+            await tb.cycle(12)
+            dut.axisRst.value = 0
+            await tb.cycle(4)
+            dut.connActive_i.value = 1
+            await tb.cycle(12)
+            assert int(dut.bufferEmpty_o.value)
+            watch.cancel()
+            fresh = await budget_frame(tb, payload=0xC001)
+            assert fresh[1]["mAxisTData"] == 0xC001
+        else:
+            dut.mAxisTReady.value = 1
+            for _ in range(32):
+                await tb.cycle()
+                if len(captured) >= len(original):
+                    break
+            assert captured[:len(original)] == original, "Retry payload or framing changed after ACK retirement"
+            dut.chksumValid_i.value = 0
+            await producer
+            watch.cancel()
+            await tb.provide_checksum_after_strobe()
+            fresh = await tb.recv_frame_selected_fields(fields=fields)
+            assert [beat["mAxisTData"] for beat in fresh[1:]] == [0xFFFFFFFF00000000 + i for i in range(4)]
+            assert parse_header(protocol_bytes_from_stream_word(fresh[0]["mAxisTData"])).sequence == 2
+            await tb.finish_checksum()
+    finally:
+        await cancel_and_join_tasks([watch] + ([] if producer is None else [producer]))

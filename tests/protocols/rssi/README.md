@@ -403,6 +403,21 @@ Both cases require continuous connection and exact delivery. Diagnostic
 
 ## Lost BUSY-Release Recovery
 
+[test_RssiCoreRetryScheduling.py](test_RssiCoreRetryScheduling.py) fills a
+four-entry transmit window with DATA arriving shortly before each shared
+retry deadline. Ordinary/wrapped sequence and partial-ACK cases require a
+bounded oldest retry, exact retained payloads and no fifth sequence until
+credit returns. The timer can postpone an older segment beyond R; finite
+credit bounds this delay under the test's bounded local service assumptions.
+See the [scheduling analysis](../../../docs/plans/rssi-ack-busy-recovery/retry-scheduling.md).
+
+[test_RssiCoreRetryOwnership.py](test_RssiCoreRetryOwnership.py) fills the
+real transport FIFO with replacement ACKs, holds the first retry header,
+retires its credit, and submits new application DATA for the same physical
+slot. Exact old/new payload and framing checks complement the TX leaf's
+header/payload stalls, wrap, partial final keep and reset/disconnect cases.
+See the [ownership finding](../../../docs/plans/rssi-ack-busy-recovery/tx-ownership.md).
+
 [test_RssiMonitorRecovery.py](test_RssiMonitorRecovery.py) checks both roles at
 one and five clocks per unit, including timeout fields not divisible by three,
 minimum-tick clamping, repeated incoming ACKs, frozen BUSY snapshots, disabled
@@ -423,6 +438,14 @@ after a withheld clear, NULL after credit returns, and receive-silence closure
 despite its own outgoing traffic. The server case also checks silence closure.
 These are bounded simulation checks, not measured FPGA/host service guarantees;
 see the [timing contract](../../../docs/plans/rssi-ack-busy-recovery/q06-contract.md).
+
+[test_RssiCoreDuplexRecovery.py](test_RssiCoreDuplexRecovery.py) connects two
+real RTL endpoints with both four-entry windows exhausted and both application
+outputs paused for four receive-silence intervals. Ordinary/wrapped cases
+require ACK-only status, drop clear advertisements in both directions, and
+check exact bidirectional delivery with partial final KEEP and no duplicates.
+This complements the separate reordered-BUSY test; it does not execute Rogue.
+See [duplex qualification](../../../docs/plans/rssi-ack-busy-recovery/duplex-pressure.md).
 
 Cocotb can replace long string parameter values with numeric IDs. Keep selectors
 consistent with generated test names, and inspect result XML for executed cases;

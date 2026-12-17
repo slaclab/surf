@@ -20,14 +20,21 @@ The count excludes existing prerequisite work: SURF #1456 is merged, and Rogue
 | --- | --- | --- | --- |
 | S1: [SURF #1596](https://github.com/slaclab/surf/pull/1596), open draft | `rssi-drop-investigation` -> `pre-release` | Occupied-slot NULL guard, transmitted ACK snapshot accounting, validated ACK-only keepalive admission | Foundation for recovery; no claim of lost-release recovery by itself. |
 | R1: [Rogue #1646](https://github.com/slaclab/rogue/pull/1646), open draft | `rssi-null-window-credit` -> `fix-rssi-send-order` ([#1559](https://github.com/slaclab/rogue/pull/1559)) | Atomic timer NULL credit check and ACK-only fallback, preserving #1559 DATA admission and send ordering | Keep the focused credit fix separate from new recovery policy and broader concurrency changes. |
-| S2: SURF recovery, proposed draft | `rssi-ack-busy-recovery` -> S1 while S1 is open | Fully accepted BUSY state, per-slot retry budgets, retained replacement ACK requests, periodic current-status refresh, blocked-client ACK fallback, both-role silence timeout, associated malformed-frame checks | Implemented at `db673a1c0` above `cb2ec772d`; include related regression and timing-contract updates. |
-| R2: Rogue recovery, planned | Proposed `rssi-ack-busy-recovery` in Rogue -> R1 while R1 is open | Validated BUSY commit, duplicate DATA/NULL response retention, timed ACK/BUSY status, receive-silence handling, transition-only retry resumption, retained budgets and timer rounding consistent with the selected contract | One coherent counterpart to S2. Reconcile original-inclusive versus additional-retry counts explicitly. Preserve #1559 ordering and R1 credit rules. |
+| S2: SURF recovery, proposed draft | `rssi-ack-busy-recovery` -> S1 while S1 is open | Fully accepted BUSY, per-slot retry budgets, retained replacement ACK requests, timed status/silence, blocked-client ACK fallback, malformed-frame checks and committed-retry RAM ownership | Recovery is committed at `db673a1c0` above `cb2ec772d`; local follow-up adds the small RAM-slot guard and ownership/scheduling/duplex regressions. |
+| R2: Rogue recovery, implemented locally | `rssi-ack-busy-recovery` in main `~/rogue`, based on R1 `fa36e8f17` -> R1 while R1 is open | Validated ACK/BUSY admission, retained duplicate responses, timed status/silence, transition-only retry resumption, additional-retry counts, timer rounding and local Python-owned retry-frame cleanup | One coherent counterpart to S2, preserving #1559 ordering and R1 credit safety. Native Python/no-Python checks pass; paired RTL and hardware remain unqualified. |
 
 Retarget a child to `pre-release` after its prerequisite merges, updating its
 history as needed so prerequisite changes do not reappear in the review. Before
 starting R2, synchronize against the current #1559/R1 heads; historical local
 development branches and old native test results are not current-head evidence.
 Do not make a new PR for each timer, ACK, BUSY or regression file.
+
+R2 began on 2026-12-17 after checking the open PR heads. The RSSI source in
+current #1559 (`056abce8a`) and R1 differs only by R1's NULL-credit guard and
+test target. The new branch started at the published R1 head, initially without
+upstream tracking. This check does not qualify unrelated upstream changes or
+replace final integration testing. The user authorized committing and pushing
+the recovery checkpoint before starting the next qualification slice.
 
 S2/R2 share the [Q-06 contract](../rssi-ack-busy-recovery/q06-contract.md).
 Periodic status, silence handling and retry accounting belong together:
@@ -48,7 +55,7 @@ qualify; a test alone does not require another PR.
 | SURF older DATA retry under sustained newer traffic | S2 test and a bounded local scheduling correction if needed | A scheduler redesign or per-entry deadline architecture belongs in S3, not an expanding recovery PR. |
 | Simultaneous pressure, repeated/reordered status loss, reset and silence | S2/R2 regressions and paired endpoint qualification | Split only if they expose a distinct subsystem defect. |
 | Timer conversion and FPGA service/resource/timing checks | S2/R2 qualification and small corrections | A broad timer architecture change needs its own review boundary. |
-| Rogue retransmit-frame lifetime/GIL release and waiting-producer reset/stop behavior | Recheck current #1559 first, then add applicable native tests | A broader locking, frame-ownership or connection-generation redesign becomes one focused R3 follow-up. Do not revive the deferred CV/generation prototype wholesale. |
+| Rogue retransmit-frame lifetime/GIL release and waiting-producer reset/stop behavior | R2 includes a local final-reference cleanup with a failing/passing embedded-Python retry-ACK test; Linux and broader lifecycle coverage remain | A broader locking, frame-ownership or connection-generation redesign becomes one focused R3 follow-up. Do not revive the deferred CV/generation prototype wholesale. |
 | Remaining gated AXI-Lite/core/wrapper/multi-stream cases | Audit and classify; promote passing cases with the relevant repair | Independently reproduced defects outside RSSI recovery get separate follow-ups, not speculative PRs for every skipped test. |
 
 S3/R3 are conditional, not additional planned PRs to open automatically. Group
@@ -81,9 +88,12 @@ bisecting; do not require a separate board run per commit or per reproducer.
   models alone do not establish interoperability.
 
 Opening or reviewing drafts need not wait for hardware. Record remaining gaps
-in each PR's Details. Existing SURF full-suite results precede the final
-arithmetic-package correction; its focused monitor checks passed. Run the
-complete suite on the final synchronized candidate before hardware acceptance.
+in each PR's Details. Current local SURF follow-up validation covers 60 passing
+default targets across the integrated run and separate duplex run, including
+the arithmetic correction and RAM-slot guard; 14 gates remain skipped.
+Rogue's Python/no-Python native matrices pass. Final prerequisite integration
+and actual paired/hardware qualification are still outstanding; rerun affected
+checks if synchronizing the candidate changes tested behavior.
 
 ## One main hardware campaign for the combined stacks
 
@@ -138,7 +148,7 @@ isolate it before repeating the entire campaign.
 ## Execution order
 
 1. Keep S1/R1 focused; synchronize their prerequisite heads and scope notes.
-2. Open S2 as a draft and implement R2 on its dedicated Rogue branch.
+2. Review the local S2/R2 changes and open their recovery drafts on the dedicated branches.
 3. Resolve or explicitly isolate the concrete ownership/scheduling questions
    above, without adding unrelated protocol redesigns to the recovery PRs.
 4. Qualify each repository and mixed endpoint combinations; freeze candidate

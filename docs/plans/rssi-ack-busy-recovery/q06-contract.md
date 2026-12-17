@@ -138,8 +138,12 @@ periodic status transmissions.
   DATA; unexpected SOF is preserved for the following frame.
 - SURF TX retains additional-retry counts per occupied slot. Unchanged/partial
   ACKs and BUSY waiting do not replenish survivors. Limits one/two and final
-  legal-retry ACKs pass directed leaf/core checks. Shared retry scheduling
-  under continuing outgoing DATA/NULL still needs service-bound qualification.
+  legal-retry ACKs pass directed leaf/core checks. Newer DATA can postpone the
+  shared timer beyond R, but finite window credit bounds the delay under
+  bounded local service and no BUSY transitions; see the
+  [scheduling analysis](retry-scheduling.md). Hardware service bounds remain
+  unmeasured. A committed retry now retains its RAM slot through final payload
+  capture even if ACK retirement frees sequence credit.
 - SURF implements periodic status, ACK-only fallback for blocked client NULL,
   and receive-silence detection in both roles. Full selected timeout values
   are multiplied before subdivision and clamped to one tick. Tests cover one
@@ -149,15 +153,19 @@ periodic status transmissions.
 - Directed wire tests cover full-window retained BUSY after lost clear, another
   periodic clear loss, missing DATA, wrap, delayed old BUSY after clear, and
   both-role silence despite local sends. Real RTL wrappers survive prolonged
-  BUSY and deliver exact payloads. See [validation notes](PLAN.md).
+  BUSY and deliver exact payloads. A two-real-core test also holds both windows
+  full for 4*N, loses clear updates in both directions and checks exact drain
+  for ordinary/wrapping sequence. See [validation notes](PLAN.md).
 - These simulation bounds do not measure hardware J/D or establish deployed
   interoperability. Synthesized timer arithmetic, storage and timing remain
   unmeasured. No wire field supplies status freshness.
-- Rogue still needs periodic recovery, independent receive-silence tracking,
-  transition-only retry resumption and full RX-03 BUSY admission review. Its
-  counts include the original transmission; Q-04's additional-retry convention
-  needs reconciliation. Its timer conversion also needs convert-before-divide
-  review. No Rogue changes are included in this SURF slice.
+- Rogue's companion `rssi-ack-busy-recovery` branch now implements periodic
+  recovery, independent receive silence, transition-only retry resumption,
+  established-segment admission before BUSY/ACK effects, additional-retry
+  accounting and convert-before-divide arithmetic. Native qualification is
+  recorded in `~/rogue/docs/plans/rssi-ack-busy-recovery/PLAN.md`. The new
+  software behavior has not been qualified against actual RTL or hardware;
+  these source changes reside in Rogue R2, not in the SURF branch.
 
 ## Acceptance and remaining qualification
 
