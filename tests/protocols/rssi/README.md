@@ -23,6 +23,11 @@ The suite progresses from leaves to integration:
 - `test_RssiCoreRx.py` checks default core RX coverage with an independent wire
   peer: DATA+BUSY, duplicate suppression, sequence wrap, and close/reopen with
   unread data. It also checks real client/server negotiation.
+- [`test_RssiCoreRxWindow.py`](test_RssiCoreRxWindow.py) checks immediate
+  NULL/DATA spacing and [full-window recovery](#full-window-null-recovery).
+- [`test_RssiLoopbackTest.py`](test_RssiLoopbackTest.py) exercises the
+  [hardware tester](../../../protocols/rssi/README.md#hardware-loopback)
+  with synthetic counters and command lines. It needs no Rogue or board.
 - `test_RssiCore.py` covers direct client/server negotiation, payload transfer,
   backpressure, loss/retransmission, checksums, keepalive, close/reopen, BUSY,
   and AXI-Lite-controlled behavior.
@@ -57,6 +62,28 @@ expected failure, and say what change allows the gate to be removed. Promote the
 case to default coverage in the same change that fixes the blocking RTL. Keep
 stable-but-long coverage under the extended gate rather than calling it a known
 issue.
+
+## Full-window NULL recovery
+
+Use the existing [test setup](../../README.md) and run from the SURF root.
+
+```bash
+python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py
+RUN_RSSI_KNOWN_ISSUE_TESTS=1 python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py -k _full
+```
+
+The default group sends NULL 61 then DATA 62–64 at 0, 1, 2 and 8 idle
+clocks with a ready sink. It also checks recovery after stalling the sink
+and filling all four slots with 57–60, waiting to send NULL until the sink
+drains. The independent peer checks payload words and framing at the
+application boundary, including a tail for duplicate delivery.
+
+The gated case sends an additional NULL 61 while full. This tests receiver
+robustness to a fifth sequence-consuming segment. On `d68586e5e` delivery
+stops at 60 even after retries with space available. The in-order NULL path
+can reuse an occupied slot. See the [investigation](../../../docs/plans/rssi-null-window/README.md).
+Remove the gate when the receiver preserves pending data and delivers
+56–60 and 62–64 exactly once after retries, with the link still open.
 
 ## RSSI-Specific Expectations
 
