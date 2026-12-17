@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 #-----------------------------------------------------------------------------
 # This file is part of 'SLAC Firmware Standard Library'.
 # It is subject to the license terms in the LICENSE.txt file found in the
@@ -506,3 +507,7 @@ def main(argv=None, *, profile=None):
             raise
     emit('done')
     return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

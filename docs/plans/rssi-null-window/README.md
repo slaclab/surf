@@ -28,6 +28,6 @@ Initial slot occupancy was unobserved. The Warm TDM evidence index is
 
 Next, check the Rogue timer's outstanding-window accounting independently
 of RX handling. Verify duplicate NULL, BUSY, wrap and ACK behavior before
-promoting the gated case. Compare the [dual hardware workload](../../../protocols/rssi/README.md#hardware-loopback)
+promoting the gated case. Compare the [dual hardware workload](../../../tests/protocols/rssi/README.md#hardware-loopback)
 with and without the change and observe sender window depth and FPGA slot
 occupancy at first NULL.
