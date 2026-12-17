@@ -6,8 +6,8 @@ slot and prevent forward progress on retry. The RX fixes in
 
 The [independent peer regression](../../../tests/protocols/rssi/README.md#full-window-null-recovery)
 uses a four-slot server with a stalled sink. DATA 56 reaches the application
-FIFO. DATA 57–60 fill the window. On `3f6346909` and `d68586e5e`, NULL 61
-sent while full leaves delivery stuck at 60 after drain and replay of NULL
+FIFO. DATA 57–60 fill the window. On the BICEP test branch, both before and
+after merging these RX fixes, NULL 61 sent while full leaves delivery stuck at 60 after drain and replay of NULL
 61 and DATA 62–64. Waiting to send the first NULL until drain succeeds.
 Ready-sink NULL/DATA at gaps 0/1 failed on the original and passed on the
 reviewed revision. Both passed at gaps 2/8 with 127-word payloads.
@@ -22,9 +22,8 @@ The 16 December 2026 BICEP test saw five disconnects during concurrent
 paused echoes. Three retained FPGA visibility. Last delivered SEQ stopped
 one before the repeated NULL, with 14 valid and 42 dropped segments during
 14 rounds of NULL plus three DATA. This is consistent with the reproducer.
-Initial slot occupancy was unobserved. The Warm TDM evidence index is
-`docs/reference/measurements/bicep-rssi-2026-12-16.md`, run
-`bicep-rssi-dual-20261216-dlajXA`.
+Initial slot occupancy was unobserved. The run is summarized in #1456 and
+#1580; the raw measurement log is kept outside this repository.
 
 Next, check the Rogue timer's outstanding-window accounting independently
 of RX handling. Verify duplicate NULL, BUSY, wrap and ACK behavior before
