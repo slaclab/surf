@@ -28,27 +28,35 @@
 #   partial-keep coverage pins the current RSSI v1 behavior that application
 #   EOFE is cleared on receive.  The focused backpressure run verifies that
 #   stalled server output is advertised through the client-visible BUSY status
-#   bit.
+#   bit, then drains all 40 frames with exact payload/SSI checks and no trailing
+#   output. Connection monitoring spans setup completion, filling and draining
+#   so automatic reconnection cannot conceal lost data.
 # - Parameter strategy: Sweep bypass-chunker and packetizer modes across
 #   multiple `WINDOW_ADDR_SIZE_G` and `MAX_SEG_SIZE_G` values.  This catches
 #   wrapper elaboration and derived RSSI FIFO/pause-threshold issues without
 #   requiring an exhaustive Cartesian product.  The default sweep filters out
 #   the focused BUSY/backpressure scenario; its dedicated pytest node selects
-#   it explicitly.
-# - Timing: Small timeout generics keep the wrapper checks bounded.  If a
-#   protocol-level failure appears here, reproduce it in `test_RssiCore.py`
-#   unless the failure is clearly caused by wrapper-only packetizer, chunker, or
-#   route logic.
+#   it explicitly and runs without the known-issue gate.
+# - Timing: The BUSY case uses retransmission/NULL budgets of 64/128 clocks.
+#   The old 16/48 combination retries in-flight ACKs and can leave a 50-clock
+#   gap between accepted packets. Diagnostic timeout/stall overrides retain
+#   that reproducer and the separate sustained-BUSY keepalive failure; these
+#   are not supported-timeout minima. The finite producer is awaited, and the
+#   test owns/cancels its connection monitor, which samples past TPD_G.
 
 import cocotb
 import pytest
-from cocotb.triggers import RisingEdge, Timer
+from cocotb.triggers import FallingEdge, RisingEdge, Timer
+from cocotb.utils import get_sim_time
 
 from tests.common.regression_utils import (
+    cancel_and_join_tasks,
     cocotb_filtered_env,
     cocotb_test_filter_excluding,
     env_flag,
+    env_int,
     run_surf_vhdl_test,
+    sample_after_tpd,
 )
 from tests.protocols.ssi.ssi_test_utils import (
     FlatSsiEndpoint,
@@ -217,18 +225,68 @@ async def wrapper_server_backpressure_advertises_busy_test(dut):
     tb = await TB.create(dut)
 
     await tb.wait_connected()
-    await tb.drain_app_outputs()
+    connection_errors = []
 
-    for index in range(40):
-        await tb.send_app_frame(
-            tb.clt_source,
-            [SsiBeat(data=0xBEEF_0000_0000_0000 | index, keep=0xFF, last=1, sof=1, eofe=0)],
-        )
-        await tb.cycle(4)
-        if int(dut.cltStatusReg_o.value) & (1 << 8):
-            break
+    async def monitor_connection():
+        """Lifetime agent: this test owns connection history and cancellation."""
+        while True:
+            await sample_after_tpd(tb.clk, propagation_time=2)
+            if not (int(dut.cltConnected_o.value) and int(dut.srvConnected_o.value)):
+                if not connection_errors:
+                    connection_errors.append((
+                        get_sim_time(unit="ns"),
+                        hex(int(dut.cltStatusReg_o.value)),
+                        hex(int(dut.srvStatusReg_o.value)),
+                    ))
 
-    assert int(dut.cltStatusReg_o.value) & (1 << 8)
+    def check_connection():
+        assert not connection_errors, f"Connection dropped (ns, client/server status): {connection_errors}"
+
+    async def produce():
+        for index in range(40):
+            await tb.send_app_frame(
+                tb.clt_source,
+                [SsiBeat(data=0xBEEF_0000_0000_0000 | index, keep=0xFF, last=1, sof=1, eofe=0)],
+            )
+            await tb.cycle(4)
+
+    tasks = [cocotb.start_soon(monitor_connection())]
+    try:
+        await tb.drain_app_outputs()
+        producer = cocotb.start_soon(produce())
+        tasks.append(producer)
+        for _ in range(2048):
+            check_connection()
+            if int(dut.cltStatusReg_o.value) & (1 << 8):
+                break
+            await tb.cycle()
+        assert int(dut.cltStatusReg_o.value) & (1 << 8), "Remote BUSY never arrived"
+        assert int(dut.srvStatusReg_o.value) & (1 << 7), "Server did not report local BUSY"
+
+        # Optional diagnostic reproducer for sustained-BUSY keepalive failure.
+        for _ in range(env_int("RSSI_WRAPPER_BUSY_HOLD", default=0)):
+            await sample_after_tpd(tb.clk, propagation_time=2)
+            check_connection()
+
+        for index in range(40):
+            actual = await recv_frame(
+                tb.srv_sink, clk=tb.clk, ready_signal=dut.srvMAppTReady,
+                timeout_cycles=2048,
+            )
+            check_connection()
+            expected = [SsiBeat(data=0xBEEF_0000_0000_0000 | index, keep=0xFF, last=1, sof=1, eofe=0)]
+            assert actual == expected, f"Frame {index}: {actual} != {expected}"
+        await producer
+
+        # Keep accepting so a trailing duplicate cannot hide behind TREADY=0.
+        dut.srvMAppTReady.value = 1
+        for _ in range(128):
+            await FallingEdge(tb.clk)
+            check_connection()
+            assert not int(dut.srvMAppTValid.value), "Unexpected trailing application data"
+    finally:
+        await cancel_and_join_tasks(tasks)
+        check_connection()
 
 
 BASE_PARAMETERS = {
@@ -298,10 +356,11 @@ def test_RssiCoreWrapper(parameters):
     )
 
 
-@pytest.mark.skipif(not env_flag("RUN_RSSI_KNOWN_ISSUE_TESTS", default=False), reason=KNOWN_ISSUE_REASON)
 def test_RssiCoreWrapper_backpressure():
     parameters = {
         **BASE_PARAMETERS,
+        "RETRANS_TOUT_G": env_int("RSSI_WRAPPER_RETRANS_TOUT", default=64),
+        "NULL_TOUT_G": env_int("RSSI_WRAPPER_NULL_TOUT", default=128),
         "BYPASS_CHUNKER_G": True,
         "WINDOW_ADDR_SIZE_G": 2,
         "MAX_SEG_SIZE_G": 128,
@@ -314,5 +373,6 @@ def test_RssiCoreWrapper_backpressure():
             **parameters,
             "COCOTB_TESTCASE": "wrapper_server_backpressure_advertises_busy_test",
             "RSSI_WRAPPER_BACKPRESSURE_CASE": 1,
+            "RSSI_WRAPPER_BUSY_HOLD": env_int("RSSI_WRAPPER_BUSY_HOLD", default=0),
         },
     )

@@ -38,7 +38,7 @@ entity AxiRingBuffer is
       -- AXI4 Configurations
       AXI_CLK_IS_DATA_CLK_G  : boolean                  := false;
       AXI_BASE_ADDR_G        : slv(63 downto 0)         := (others => '0');
-      BURST_BYTES_G          : positive range 1 to 4096 := 4096;
+      BURST_BYTES_G          : positive range 1 to 4096 := 4096;  -- Clamped to 256 beats (AXI4 AWLEN/ARLEN limit)
       -- AXI Stream Configurations
       AXIS_CLK_IS_DATA_CLK_G : boolean                  := false;
       AXIS_TDEST_G           : slv(7 downto 0)          := x"00";
@@ -74,9 +74,19 @@ end entity AxiRingBuffer;
 
 architecture rtl of AxiRingBuffer is
 
+   constant AXI_LEN_BITS_C : positive := 8;  -- AWLEN/ARLEN width, at most 2**8 beats per burst
+
+   -- Clamp the configured burst to what AWLEN/ARLEN can describe so the advertised
+   -- length always matches the WLAST/RLAST burst boundary used below
+   constant BURST_BYTES_C : positive := minimum(BURST_BYTES_G, (2**AXI_LEN_BITS_C)*DATA_BYTES_G);
+
    constant DATA_BITSIZE_C  : positive := log2(DATA_BYTES_G);
-   constant BURST_BITSIZE_C : positive := log2(BURST_BYTES_G);
+   constant BURST_BITSIZE_C : positive := log2(BURST_BYTES_C);
    constant MEM_BITSIZE_C   : positive := RING_BUFF_ADDR_WIDTH_G+DATA_BITSIZE_C;
+
+   -- The post-trigger BRAM holds at most one effective burst of data words, so
+   -- its address and capture counter count beats, not bytes
+   constant BRAM_ADDR_WIDTH_C : positive := maximum(BURST_BITSIZE_C-DATA_BITSIZE_C, 1);
 
    subtype AXI_BURST_RANGE_C is integer range BURST_BITSIZE_C-1 downto 0;
    subtype AXI_BUF_RANGE_C is integer range MEM_BITSIZE_C-1 downto 0;
@@ -85,13 +95,13 @@ architecture rtl of AxiRingBuffer is
       ADDR_WIDTH_C => 64,
       DATA_BYTES_C => DATA_BYTES_G,
       ID_BITS_C    => 1,
-      LEN_BITS_C   => 8);
+      LEN_BITS_C   => AXI_LEN_BITS_C);
 
    constant AXI_WR_MST_INIT_C : AxiWriteMasterType := (
       awvalid  => '0',
       awaddr   => AXI_BASE_ADDR_G,
       awid     => (others => '0'),
-      awlen    => getAxiLen(AXI_CONFIG_C, BURST_BYTES_G),
+      awlen    => getAxiLen(AXI_CONFIG_C, BURST_BYTES_C),
       awsize   => toSlv(DATA_BITSIZE_C, 3),
       awburst  => "01",
       awlock   => (others => '0'),
@@ -110,7 +120,7 @@ architecture rtl of AxiRingBuffer is
       arvalid  => '0',
       araddr   => AXI_BASE_ADDR_G,
       arid     => (others => '0'),
-      arlen    => getAxiLen(AXI_CONFIG_C, BURST_BYTES_G),
+      arlen    => getAxiLen(AXI_CONFIG_C, BURST_BYTES_C),
       arsize   => toSlv(DATA_BITSIZE_C, 3),
       arburst  => "01",
       arlock   => (others => '0'),
@@ -151,8 +161,8 @@ architecture rtl of AxiRingBuffer is
       enableMode     : sl;
       -- BRAM signals
       bramWe         : sl;
-      bramWrCnt      : slv(BURST_BITSIZE_C-1 downto 0);
-      bramAddr       : slv(BURST_BITSIZE_C-1 downto 0);
+      bramWrCnt      : slv(BRAM_ADDR_WIDTH_C-1 downto 0);
+      bramAddr       : slv(BRAM_ADDR_WIDTH_C-1 downto 0);
       bramWrDat      : slv(8*DATA_BYTES_G-1 downto 0);
       bramLat        : slv(1 downto 0);
       -- Ring buffer controls
@@ -230,6 +240,12 @@ begin
    assert (isPowerOf2(BURST_BYTES_G) = true)
       report "BURST_BYTES_G must be power of 2" severity failure;
 
+   assert (BURST_BYTES_C >= DATA_BYTES_G)
+      report "Effective AXI burst must contain at least one data word" severity failure;
+
+   assert (BURST_BITSIZE_C <= MEM_BITSIZE_C)
+      report "Ring buffer must hold at least one effective AXI burst" severity failure;
+
    U_AxiLiteAsync : entity surf.AxiLiteAsync
       generic map (
          TPD_G           => TPD_G,
@@ -289,7 +305,7 @@ begin
       axiSlaveRegisterR(axilEp, x"00", 0, AXI_BASE_ADDR_G);  -- 64-bits
 
       axiSlaveRegisterR(axilEp, x"08", 0, toSlv(DATA_BYTES_G, 8));
-      axiSlaveRegisterR(axilEp, x"08", 8, toSlv(BURST_BYTES_G, 16));
+      axiSlaveRegisterR(axilEp, x"08", 8, toSlv(BURST_BYTES_C, 16));
       axiSlaveRegisterR(axilEp, x"08", 24, toSlv(RING_BUFF_ADDR_WIDTH_G, 8));
 
       axiSlaveRegisterR(axilEp, x"0C", 0, toSlv(DATA_BITSIZE_C, 8));
@@ -452,8 +468,8 @@ begin
                v.bramAddr  := r.bramWrCnt;
                v.bramWrDat := r.dataValue;
 
-               -- Check for last write
-               if (v.bramWrCnt = 0) then
+               -- A one-beat burst ends at count zero, before the one-bit counter wraps.
+               if (r.bramWrCnt = (BURST_BYTES_C/DATA_BYTES_G)-1) then
                   -- Next state
                   v.state := RD_AXI_ADDR_S;
                end if;
@@ -635,7 +651,7 @@ begin
          DOB_REG_G      => true,
          READ_LATENCY_G => 2,
          DATA_WIDTH_G   => 8*DATA_BYTES_G,
-         ADDR_WIDTH_G   => BURST_BITSIZE_C)
+         ADDR_WIDTH_G   => BRAM_ADDR_WIDTH_C)
       port map (
          -- Port A
          clka  => dataClk,

@@ -9,13 +9,22 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Sweep a common-clock case and an asynchronous multi-clock case so
-#   the vector counter is covered with and without CDC latency.
+# - Sweep: Sweep a common-clock case and three asynchronous multi-clock cases
+#   so the vector counter is covered with and without CDC latency. The second
+#   async case uses an active-low synchronous reset so the write-domain
+#   transfer FSM and the read-domain counter registers are checked against
+#   RST_POLARITY_G instead of a hard-coded active-high reset. A third async
+#   case keeps the active-low reset and clears CNT_RST_EDGE_G, so the
+#   level-sensitive counter reset crosses through its own synchronizer.
 # - Stimulus: Pulse several lanes independently, then continue pulsing until
-#   selected lanes hit rollover before asserting the counter-reset path.
+#   selected lanes hit rollover before asserting the counter-reset path. A
+#   separate sequence releases `wrRst` and fires one lane on each of the
+#   write-clock edges that directly follow.
 # - Checks: Each lane's counter must increment independently, rollover must
 #   occur only on the driven lanes that reach the limit, and reset must clear
-#   the whole vector.
+#   the whole vector. The events that directly follow the `wrRst` release must
+#   each count once, which requires the counter-reset synchronizer to come out
+#   of `wrRst` at the inactive level.
 # - Timing: The bench checks per-lane updates after synchronization latency and
 #   confirms that one lane's activity does not shift another lane's count
 #   timing.
@@ -155,6 +164,29 @@ async def rollover_and_counter_reset_test(dut):
     await tb.wait_for_counts([0, 0, 0])
 
 
+@cocotb.test()
+async def first_events_after_wr_reset_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # Assert the write-domain reset on its own, then release it and fire a
+    # different lane ahead of each write-clock edge that follows, so the very
+    # first edges out of reset each carry one event.
+    tb.dut.wrRst.value = tb.reset_active_value()
+    await tb.cycle_wr(3)
+    tb.dut.wrRst.value = tb.reset_inactive_value()
+    for index in range(tb.width):
+        tb.dut.dataIn.value = tb.input_active_mask(1 << index)
+        await tb.cycle_wr(1)
+    tb.dut.dataIn.value = tb.input_inactive_mask()
+
+    # cntRst stayed inactive, so every lane must report exactly one event. A
+    # counter-reset synchronizer that comes out of wrRst at the asserted level
+    # keeps clearing the counters until the inactive level has propagated,
+    # which drops the earliest events.
+    await tb.wait_for_counts([1] * tb.width)
+
+
 PARAMETER_SWEEP = [
     parameter_case(
         "common_clock",
@@ -173,6 +205,28 @@ PARAMETER_SWEEP = [
         RST_POLARITY_G="'1'",
         COMMON_CLK_G="false",
         CNT_RST_EDGE_G="true",
+        CNT_WIDTH_G="3",
+        WIDTH_G="3",
+        WR_CLK_PERIOD_NS="5",
+        RD_CLK_PERIOD_NS="7",
+    ),
+    parameter_case(
+        "active_low_async_clock_domains",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'0'",
+        COMMON_CLK_G="false",
+        CNT_RST_EDGE_G="true",
+        CNT_WIDTH_G="3",
+        WIDTH_G="3",
+        WR_CLK_PERIOD_NS="5",
+        RD_CLK_PERIOD_NS="7",
+    ),
+    parameter_case(
+        "active_low_level_cnt_rst",
+        RST_ASYNC_G="false",
+        RST_POLARITY_G="'0'",
+        COMMON_CLK_G="false",
+        CNT_RST_EDGE_G="false",
         CNT_WIDTH_G="3",
         WIDTH_G="3",
         WR_CLK_PERIOD_NS="5",

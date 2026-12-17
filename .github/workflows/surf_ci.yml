@@ -318,6 +318,7 @@ jobs:
           SIMLINK_ROGUE_PYTHON="$(command -v python)" PYTHONPATH="$PWD/python" \
             python -m pytest "${cov[@]}" -v -n "${workers}" --dist=worksteal \
               tests/simlink/rogue \
+              tests/devices/analog_devices/test_Ad9249Legacy.py \
               tests/devices/analog_devices/test_AdcDdrCalibration.py \
               tests/devices/analog_devices/test_AdcDdrModel.py \
               tests/devices/micron/test_DdrSpd.py \
@@ -325,8 +326,11 @@ jobs:
               tests/devices/silabs/test_Si570.py \
               tests/devices/test_Pac1954Tmp451.py \
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
+              tests/axi/axi_lite/test_AxiLiteRingBufferRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
-              tests/xilinx/eyescan
+              tests/ethernet/LldpEngine/test_LldpEngineRogue.py \
+              tests/xilinx/eyescan \
+              tests/xilinx/general/test_AxiPciePhy.py
 
       - name: Code Coverage
         if: steps.mode.outputs.value == 'full'

@@ -9,6 +9,9 @@
 --              detected during the sequence) a slave AXI-lite bus response is
 --              executed.  If there is a bus error, the address/response/data
 --              is written into address[0] of the RAM for debugging.
+--              A sequence started by extStart has no slave AXI-Lite write
+--              to answer, so it completes through extDone without a slave
+--              bus response.
 -------------------------------------------------------------------------------
 -- Sequencer's RAM Address mapping:
 -- sAxil.address[0x00].BIT[ADDR_WIDTH_G-1:0](write) = (r.size) Starts transactions and number of transactions to execute (zero exclusive)
@@ -359,7 +362,8 @@ begin
                   v.din(31 downto 0)  := r.req.wrData;
 
                   -- Check if we are going to wait for end of transaction to send bus responds
-                  if (WAIT_FOR_RESPONSE_G = true) then
+                  -- (only an AXI-Lite started sequence has a write transaction to respond to)
+                  if (WAIT_FOR_RESPONSE_G = true) and (r.extBusy = '0') then
                      -- Send the write response
                      axiSlaveWriteResponse(v.sAxilWriteSlave, ack.resp);
                   end if;
@@ -387,8 +391,11 @@ begin
                      -- Check if we are going to wait for end of transaction to send bus responds
                      if (WAIT_FOR_RESPONSE_G = true) then
 
-                        -- Send the write response
-                        axiSlaveWriteResponse(v.sAxilWriteSlave, AXI_RESP_OK_C);
+                        -- Only an AXI-Lite started sequence has a write transaction to respond to
+                        if (r.extBusy = '0') then
+                           -- Send the write response
+                           axiSlaveWriteResponse(v.sAxilWriteSlave, AXI_RESP_OK_C);
+                        end if;
 
                         -- Next state
                         v.state := IDLE_S;

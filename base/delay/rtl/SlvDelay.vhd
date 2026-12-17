@@ -113,7 +113,7 @@ begin
          REG : process (clk) is
          begin
             if (rising_edge(clk)) then
-               if (rst = '1') then
+               if (rst = RST_POLARITY_G) then
                   dout <= INIT_C;
                else
                   dout <= iDout;

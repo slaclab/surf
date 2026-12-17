@@ -36,7 +36,7 @@ class Ina237(pr.Device):
             offset      = (0x0 << 2),
             bitSize     = 1,
             bitOffset   = 15,
-            function    = lambda cmd: (cmd.post(1), self.readBlocks(checkEach=True))[0],
+            function    = lambda cmd: (cmd.post(1), self.ReadDevice())[0],
             hidden      = hideConfig,
         ))
 

@@ -70,13 +70,22 @@ class AxiLiteRingBuffer(pr.Device):
             hidden      = True,
         ))
 
-        @self.command()
-        def Dump():
+        @self.command(
+            value       = 0,
+            description = 'Dump() prints all captured samples, oldest first, up to the register map limit of 1,023. '
+                          'For positive n, Dump(n) limits output to the oldest n samples. '
+                          'Dump(0) explicitly requests the full buffer.',
+        )
+        def Dump(arg):
             mask  = (1<<self._datawidth)-1
             # cmask = (self._datawidth+3)/4
             len_  = self.BufferLength.get()
-            if len_ > 512:
-                len_ = 256
+            # 'data' maps the sample words of the default RAM_ADDR_WIDTH_G = 10
+            if len_ > self.data.numValues:
+                self._log.warning(f'BufferLength = {len_} exceeds the {self.data.numValues} mapped sample words, the newest samples are not dumped')
+                len_ = self.data.numValues
+            if arg > 0:
+                len_ = min(len_, arg)
 
             buff = []
             for i in range(len_):
