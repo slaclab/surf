@@ -4,10 +4,21 @@ Follow-up to draft SURF #1596 and Rogue #1646. Work on
 `rssi-ack-busy-recovery`, starting at SURF `12bae641d`; preserve the draft heads.
 Do not stage or commit without a new explicit request.
 
+## Delivery grouping
+
+Follow the shared [SURF/Rogue PR split](../rssi-drop-investigation/pr-split.md).
+This branch is S2: one recovery PR containing the accepted-BUSY, retry-budget,
+replacement-ACK and lost-release work. Rogue R2 is its recovery counterpart.
+Keep S1 (#1596) and R1 (#1646) focused. Small corrections and coverage for the
+remaining ownership/scheduling questions can stay with their recovery PR;
+a substantial redesign gets a focused follow-up under the plan's split criteria.
+The target is one main hardware campaign for the combined stacks, with exact
+candidate revisions and mixed-version checks, rather than a full run per PR.
+
 ## Scope and order
 
 1. Retain remote BUSY only on fully accepted segments, clearing at disconnect
-   or reset. The monitor currently consumes parser flags before RX validation.
+   or reset. The baseline monitor consumed parser flags before RX validation.
    Keep the parser flags and public interfaces intact.
 2. Request replacement ACKs for accepted duplicate DATA/NULL without advancing
    delivery, and preserve requests across header construction/backpressure.

@@ -13,6 +13,15 @@ It retains fetched `origin/pre-release` at `6f80b8f20` and merges PR 1559's
 `fix-rssi-send-order` head `d53d84ae7` as `318bf605d`. The focused NULL-credit
 follow-up is recorded separately from that merge.
 
+## Current delivery plan
+
+This document preserves the original investigation and baseline observations.
+For current implementation status, use the [repair sequence](repair-plan.md)
+and [SURF/Rogue PR split](pr-split.md). SURF replacement ACKs, accepted BUSY,
+retry budgets and lost-release recovery are now implemented on
+`rssi-ack-busy-recovery`; older open-defect statements below describe the
+investigated baseline. Rogue recovery parity and combined qualification remain.
+
 ## Evidence and scope
 
 - Hardware report: `~/warm-tdm/docs/reference/measurements/bicep-rssi-2026-12-16.md`.
@@ -294,7 +303,8 @@ records and `~/rogue/docs/plans/rssi-window-credit/`.
 
 ## Next steps
 
-Follow the [repair sequence](repair-plan.md): qualify the combined sender
-credit, pure-ACK keepalive and ACK snapshot repairs, then address duplicate ACK
-scheduling and retain BUSY only from accepted segments. Those two defects keep
-their explicit gates. Hardware capture and acceptance remain outstanding.
+Follow the [current repair sequence](repair-plan.md) and
+[PR/hardware grouping](pr-split.md): retain the foundation PRs, review SURF
+recovery as one follow-up, implement the matching Rogue follow-up, and resolve
+the concrete ownership/scheduling questions before the shared hardware campaign.
+Actual paired-endpoint, synthesis/timing and hardware acceptance remain open.
