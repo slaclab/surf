@@ -210,8 +210,10 @@ def exercise(args, data, control, mem, data_echo, srp_echo):
     last_counts = ()
     down = monitor_down = stalled = False
     end = None
+    now = last_progress
     try:
-        while True:
+        # Bounded: stops after drain, a 3 s stall, a disconnect, or errors.
+        while end is None or now < end:
             time.sleep(interval)
             if mem is not None and not background and not read_errors:
                 read_once()
@@ -228,8 +230,6 @@ def exercise(args, data, control, mem, data_echo, srp_echo):
                 if down or monitor_down or stalled or errors or read_errors or drained:
                     stop.set()
                     end = now + 0.25  # Observe delayed downs before intentional teardown.
-            elif now >= end:
-                break
     finally:
         stop.set()
         stop_reads.set()
