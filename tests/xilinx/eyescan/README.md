@@ -186,6 +186,22 @@ do not require an FPGA or an HDL simulator.
   running lane, skips the rest, returns 2 and restores the previous handler;
   a lane that starts after the SIGINT ends ABORTED without a write and the
   handler only records the stop.
+- `test_HtspEyeScanLink.py`: the HTSP adapter `HtspEyeScanLink` and the
+  `HtspCaui4GtyGt` device, over an `HtspAxiL` and one emulated GTYE4 channel
+  behind `LaneMemory`: link counters, raw `Ctrl` word and Status fields read
+  only, loopback, the `Ctrl.RxReset` hook (timings, neighbour bits kept) and
+  the per-lane EYESCANRESET hook (only the lane bit pulsed), `resetGroup`
+  naming the `HtspAxiL` only for the shared reset (two lanes of one link
+  refused `--parallel true` before any write), `resetDomain` naming the
+  `HtspAxiL` under either hook (a shared-reset lane next to a per-lane-reset
+  lane of one link refused `--parallel true` before any write in either lane
+  order, two per-lane-reset lanes scanned in parallel), `loopbackGroup` naming the
+  `HtspAxiL` (a parallel `--loopback` run of two lanes of one link refused
+  before any write, a sequential one restoring the mode after each lane), a
+  read-only `Ctrl.Loopback` (`writeEn=False`) not advertised so `--loopback`
+  is refused before any write, Bathtub `OK` under either hook
+  with the HTSP evidence recorded, Status writing nothing, and the device
+  layout (EyeScanReset bits, four `Gtye4Channel` at `+0x3000 + 0x1000*i`).
 - `test_JesdRxEyeScanLink.py`: the JESD204b RX adapter `JesdRxEyeScanLink`
   over `makeJesdLaneRoot` (a `JesdRx` and one GT channel behind `LaneMemory`),
   on the emulated GTHE3 lane of the AMC carrier and the emulated GTHE4 lane of
