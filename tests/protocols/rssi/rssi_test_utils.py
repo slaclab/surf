@@ -12,8 +12,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cocotb.triggers import FallingEdge, Timer
-
 RSSI_HEADER_SIZE = 8
 RSSI_SYN_HEADER_SIZE = 24
 
@@ -354,6 +352,9 @@ async def recv_matching_transport_frame(
     match,
     timeout_cycles: int = 512,
 ):
+    # The wire codec is also used by standalone Rogue tests.
+    from cocotb.triggers import FallingEdge, Timer
+
     beats = []
     seen = []
     for _ in range(timeout_cycles):

@@ -75,8 +75,9 @@ LOCAL_BUSY_MASK = 1 << 7
 
 
 class TB:
-    def __init__(self, dut):
+    def __init__(self, dut, *, null_timeout=PARAMETERS["NULL_TOUT_G"]):
         self.dut = dut
+        self.null_timeout = null_timeout
         self.clk = dut.axisClk
         self.peer = FlatSsiEndpoint(dut, prefix="srvSTsp")
         self.output = FlatSsiEndpoint(dut, prefix="srvMTsp")
@@ -186,22 +187,22 @@ class TB:
             await self.cycle()
         raise AssertionError("Server did not emit the expected RSSI segment")
 
-    async def connect(self):
+    async def connect(self, client_sequence=CLIENT_SEQUENCE):
         self.dut.srvOpen_i.value = 1
         await self.cycle(4)
         params = RssiParams(
             max_outs_seg=4, max_seg_size=32, retrans_tout=256,
-            cumul_ack_tout=4, null_seg_tout=PARAMETERS["NULL_TOUT_G"], max_retrans=16,
+            cumul_ack_tout=4, null_seg_tout=self.null_timeout, max_retrans=16,
             max_cum_ack=1, timeout_unit=6,
         )
         await self.send_header(build_syn_header(
-            sequence=CLIENT_SEQUENCE, acknowledge=0, params=params,
+            sequence=client_sequence, acknowledge=0, params=params,
         ))
         header, beats = await self.receive()
         assert header.flags == RSSI_FLAG_SYN | RSSI_FLAG_ACK and len(beats) == 3
-        assert header.acknowledge == CLIENT_SEQUENCE
+        assert header.acknowledge == client_sequence
         assert header.params == params, "Server must accept the advertised timeout contract"
-        await self.ack(header.sequence)
+        await self.ack(header.sequence, client_sequence)
         for _ in range(128):
             await self.cycle()
             if int(self.dut.srvConnected_o.value):
@@ -238,9 +239,9 @@ class TB:
             self.check_local_busy(expected_busy_history)
             assert not self.frames, "Unexpected frame while disconnected"
 
-    async def ack(self, sequence):
+    async def ack(self, sequence, client_sequence=CLIENT_SEQUENCE):
         # A pure ACK does not consume the peer's next DATA sequence number.
-        header = build_ack_header(sequence=CLIENT_SEQUENCE + 1, acknowledge=sequence)
+        header = build_ack_header(sequence=(client_sequence + 1) & 0xFF, acknowledge=sequence)
         assert len(header) == 8 and header[0] == RSSI_FLAG_ACK
         await self.send_header(header)
 

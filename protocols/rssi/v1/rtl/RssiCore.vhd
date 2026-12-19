@@ -172,6 +172,7 @@ architecture rtl of RssiCore is
    signal s_txAckN : slv(7 downto 0);
 
    signal s_rxLastSeqN : slv(7 downto 0);
+   signal s_txAckSeqN  : slv(7 downto 0);
    signal s_rxAckN     : slv(7 downto 0);
    signal s_rxLastAckN : slv(7 downto 0);
 
@@ -545,6 +546,7 @@ begin
          dataHeadSt_i    => s_dataHeadSt,
          nullHeadSt_i    => s_nullHeadSt,
          rxLastSeqN_i    => s_rxLastSeqN,
+         txAckSeqN_i     => s_txAckSeqN,
          rxWindowSize_i  => s_rxWindowSize,
          lenErr_i        => s_lenErr,
          ackErr_i        => s_ackErr,
@@ -596,7 +598,8 @@ begin
          addr_i         => s_headerAddr,
          headerData_o   => s_headerData,
          ready_o        => s_headerRdy,
-         headerLength_o => s_txChkLength);
+         headerLength_o => s_txChkLength,
+         txAckSeqN_o    => s_txAckSeqN);
 
    -- TX FSM
    -----------------------------------------
