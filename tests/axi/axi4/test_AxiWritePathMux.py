@@ -12,10 +12,12 @@
 # - Sweep: Keep one stable two-source wrapper case with 32-bit data and one
 #   beat per write so the bench focuses on mux ownership and response routing.
 # - Stimulus: Launch single-beat writes from both slave ports into a shared
-#   downstream AXI RAM model and then collect the routed write responses.
+#   downstream AXI RAM model and then collect the routed write responses. Each
+#   source drives its own distinct nonzero `AWQOS` and `AWREGION` values.
 # - Checks: The downstream memory contents must match the source payloads, and
 #   the accepted `AWID` values on the shared master port must encode the
-#   source index that won the transfer.
+#   source index that won the transfer. The `AWQOS` and `AWREGION` sidebands
+#   on those same accepted addresses must match the originating source.
 # - Timing: The bench checks accepted downstream handshakes after each source
 #   write so the DUT still steps through its internal address/data sequencing.
 
@@ -44,8 +46,8 @@ class TB:
         cocotb.start_soon(Clock(dut.axiClk, 5.0, unit="ns").start())
 
         dut.axiRst.setimmediatevalue(1)
-        self.s0 = SourcePort(dut, "S0_AXI")
-        self.s1 = SourcePort(dut, "S1_AXI")
+        self.s0 = SourcePort(dut, "S0_AXI", qos=0x5, region=0xA)
+        self.s1 = SourcePort(dut, "S1_AXI", qos=0xA, region=0x5)
         self.ram = None
 
         # Lifetime monitor retained by the bench until cocotb ends the test.
@@ -76,14 +78,22 @@ class TB:
                     (
                         int(self.dut.M_AXI_AWADDR.value),
                         int(self.dut.M_AXI_AWID.value),
+                        int(self.dut.M_AXI_AWQOS.value),
+                        int(self.dut.M_AXI_AWREGION.value),
                     )
                 )
 
+    def accepted_sidebands(self, address):
+        """Return the (AWQOS, AWREGION) pairs accepted downstream for an address."""
+        return {(qos, region) for addr, _bid, qos, region in self.aw_handshakes if addr == address}
+
 
 class SourcePort:
-    def __init__(self, dut, prefix):
+    def __init__(self, dut, prefix, qos, region):
         self.dut = dut
         self.prefix = prefix
+        self.qos = qos
+        self.region = region
 
         getattr(dut, f"{prefix}_AWID").setimmediatevalue(0)
         getattr(dut, f"{prefix}_AWADDR").setimmediatevalue(0)
@@ -93,8 +103,8 @@ class SourcePort:
         getattr(dut, f"{prefix}_AWLOCK").setimmediatevalue(0)
         getattr(dut, f"{prefix}_AWCACHE").setimmediatevalue(0x3)
         getattr(dut, f"{prefix}_AWPROT").setimmediatevalue(0)
-        getattr(dut, f"{prefix}_AWREGION").setimmediatevalue(0)
-        getattr(dut, f"{prefix}_AWQOS").setimmediatevalue(0)
+        getattr(dut, f"{prefix}_AWREGION").setimmediatevalue(region)
+        getattr(dut, f"{prefix}_AWQOS").setimmediatevalue(qos)
         getattr(dut, f"{prefix}_AWVALID").setimmediatevalue(0)
         getattr(dut, f"{prefix}_WID").setimmediatevalue(0)
         getattr(dut, f"{prefix}_WDATA").setimmediatevalue(0)
@@ -157,9 +167,14 @@ async def concurrent_write_route_test(dut):
     assert tb.ram.read(0x0010, 4) == b"\x10\x11\x12\x13"
     assert tb.ram.read(0x0020, 4) == b"\x20\x21\x22\x23"
 
-    observed = {(addr, bid & 0x1) for addr, bid in tb.aw_handshakes}
+    observed = {(addr, bid & 0x1) for addr, bid, _qos, _region in tb.aw_handshakes}
     assert (0x0010, 0) in observed
     assert (0x0020, 1) in observed
+
+    # The QoS and region sidebands must reach the master unchanged from the
+    # source that issued each write address.
+    assert tb.accepted_sidebands(0x0010) == {(tb.s0.qos, tb.s0.region)}
+    assert tb.accepted_sidebands(0x0020) == {(tb.s1.qos, tb.s1.region)}
 
 
 @cocotb.test()
@@ -175,6 +190,8 @@ async def sequential_response_test(dut):
     assert resp0 == AxiResp.OKAY
     assert tb.ram.read(0x0030, 4) == b"\x31\x32\x33\x34"
     assert tb.ram.read(0x0040, 4) == b"\x41\x42\x43\x44"
+    assert tb.accepted_sidebands(0x0030) == {(tb.s1.qos, tb.s1.region)}
+    assert tb.accepted_sidebands(0x0040) == {(tb.s0.qos, tb.s0.region)}
 
 
 @pytest.mark.parametrize("parameters", [pytest.param({}, id="two_source_default")])

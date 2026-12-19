@@ -20,6 +20,11 @@ The suite progresses from leaves to integration:
   retransmission, connection negotiation, close, and recovery.
 - `test_RssiAxiLiteRegItf.py` covers the register map, range clamping,
   negotiated/current readback, counters, and visible controls/status.
+- `test_RssiCoreRx.py` checks default core RX coverage with an independent wire
+  peer: DATA+BUSY, duplicate suppression, sequence wrap, and close/reopen with
+  unread data. It also checks real client/server negotiation.
+- [`test_RssiCoreRxWindow.py`](test_RssiCoreRxWindow.py) checks immediate
+  NULL/DATA spacing and [full-window recovery](#full-window-null-recovery).
 - `test_RssiCore.py` covers direct client/server negotiation, payload transfer,
   backpressure, loss/retransmission, checksums, keepalive, close/reopen, BUSY,
   and AXI-Lite-controlled behavior.
@@ -28,9 +33,16 @@ The suite progresses from leaves to integration:
 - `test_RssiCoreKeepalive.py` covers sustained server DATA with an independent
   ACK-only wire peer and subsequent receive-liveness timeout through the real
   server core. It runs by default, independently of the gated core tests.
+- `test_RssiCoreStaleAck.py` reproduces slaclab/surf#1542 through the real
+  server core: a wire peer delivers an older ACK right behind a newer one,
+  sweeping the gap across the TX window walk, and the link must not reset.
+  An ACK for unsent data during a walk must still raise an ACK error and
+  close the connection.
 - `test_RssiCoreWrapper.py` and `test_RssiCoreWrapperMultiStream.py` cover the
   packetizer/chunker boundary, segment/window configurations, routing,
   multi-stream loss recovery, and application-side sidebands.
+  The focused wrapper BUSY/delivery regression runs by default; the broader
+  wrapper sweeps remain gated.
 
 Default CI runs the currently stable RSSI cases. Focused cases that still expose
 unresolved RTL behavior are opt-in behind `RUN_RSSI_KNOWN_ISSUE_TESTS=1`, and a
@@ -48,6 +60,96 @@ case to default coverage in the same change that fixes the blocking RTL. Keep
 stable-but-long coverage under the extended gate rather than calling it a known
 issue.
 
+## Hardware loopback
+
+Run [rssi_hw_loopback.py](rssi_hw_loopback.py) directly with Rogue, PyRogue
+and exclusive board access. Pytest only runs the [offline checks](test_RssiHardwareLoopback.py)
+with synthetic counters and arguments. Those checks need no board or Rogue.
+
+The peer needs an application echo
+route behind RSSI and Packetizer V2. Confirm the UDP ports and TDESTs in
+the target before sending. An SRP command input cannot serve as an echo.
+The following commands run from the SURF root, with shell variables set
+for the actual target. Use a fresh process for each trial.
+
+```bash
+timeout -s INT -k 5s 90s python -u tests/protocols/rssi/rssi_hw_loopback.py connection \
+    --ip "$BOARD_IP" --data-port "$DATA_PORT" --dest "$ECHO_DEST" \
+    --frames 100000 --size 1000 --burst 256 --pause-ms 5
+timeout -s INT -k 5s 180s python -u tests/protocols/rssi/rssi_hw_loopback.py prbs \
+    --ip "$BOARD_IP" --data-port "$DATA_PORT" --dest "$ECHO_DEST" \
+    --port data --sizes 64 1000 4096 --frames 4096 --burst 32
+```
+
+- `connection` checks sequence, length and frame error. It leaves the rest
+  of each payload unchecked. It rejects fragmentation by default. With
+  1,024-byte negotiated segments the aligned payload limit is 1,000 bytes
+  after RSSI and Packetizer headers and trailer. Add `--allow-fragmentation`
+  for larger frames and check `negotiated` for expected transmit segments.
+- `prbs` checks payload, errors and cumulative frame and byte counts. Use
+  `--port srp` or `--port both` for the second echo path. The optional
+  `--srp-rx-buffers` changes only that test socket after negotiation.
+- `--dual` in connection mode alternates echoes between both ports and
+  matches receive buffer requests in bytes. Both modes drain each burst.
+  Counts are per port. A nonzero pause starts with echo one and repeats
+  every 64 echoes per sink. Use zero for the control.
+- Defaults are UDP 8193 for data and 8192 for SRP. Set `--srp-port` and
+  `--srp-dest` to override the second port and shared echo destination.
+  `--jumbo` and `--srp-jumbo` select Rogue UDP modes independently. Neither
+  changes NIC MTU or forces the negotiated segment size.
+
+### Optional read-only monitoring
+
+Connection mode opens only the requested echo sockets by default. Supply
+`--data-rssi-base` and/or `--srp-rssi-base` to read the corresponding
+`RssiAxiLiteRegItf` blocks via SRPv3 on the SRP port. Supply **core base
+addresses** in decimal or hex. The tester reads 13 words starting at offset
+`0x40`. `--register-dest` defaults to zero and must be distinct from an
+active SRP-port echo. For simultaneous echoes and both monitors, append
+
+```bash
+--dual --srp-port "$SRP_PORT" --srp-dest "$SRP_ECHO_DEST" --register-dest "$REG_DEST" \
+    --data-rssi-base "$DATA_BASE" --srp-rssi-base "$SRP_BASE"
+```
+
+Save stdout and stderr. JSON events can be interspersed with Rogue messages.
+Compare `sample` events to the initial snapshot through the 250 ms tail,
+before intentional teardown. Dual polling publishes the latest completed
+non-atomic pair. Check `read_epoch` for freshness during a slow SRP read.
+The default sampling delay is 5 ms. A monitor timeout is a read failure.
+
+In `result`, `down` and `monitor_down` mark data and SRP connection loss.
+A link closing, a change in host down count, or a sampled inactive FPGA
+or changed FPGA connection count qualifies. Echo errors, stalls, blocked
+workers, incomplete counts and sender/read failures also cause nonzero
+exit. FPGA drop counts include control traffic. A drop alone cannot
+establish application loss. PRBS emits `complete` per stage and port and
+ends with `done` or `failure`. A watchdog stop without a final record is
+inconclusive. See [the independent RTL tests](#full-window-null-recovery)
+for controlled wire timing.
+
+## Full-window NULL recovery
+
+Use the existing [test setup](../../README.md) and run from the SURF root.
+
+```bash
+python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py
+RUN_RSSI_KNOWN_ISSUE_TESTS=1 python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py -k _full
+```
+
+The default group sends NULL 61 then DATA 62–64 at 0, 1, 2 and 8 idle
+clocks with a ready sink. It also checks recovery after stalling the sink
+and filling all four slots with 57–60, waiting to send NULL until the sink
+drains. The independent peer checks payload words and framing at the
+application boundary, including a tail for duplicate delivery.
+
+The gated case sends an additional NULL 61 while full. This tests receiver
+robustness to a fifth sequence-consuming segment. On `d68586e5e` delivery
+stops at 60 even after retries with space available. The in-order NULL path
+can reuse an occupied slot. See the [investigation](../../../docs/plans/rssi-null-window/README.md).
+Remove the gate when the receiver preserves pending data and delivers
+56–60 and 62–64 exactly once after retries, with the link still open.
+
 ## RSSI-Specific Expectations
 
 The SURF RSSI profile uses 8-byte non-SYN headers, 24-byte SYN headers, 8-bit
@@ -61,6 +163,49 @@ Directed negative cases should verify that illegal flag combinations, malformed
 headers, bad checksums, and out-of-order frames do not leak application payload.
 Recovery cases should then send valid traffic and prove that the endpoint makes
 forward progress without duplicate delivery.
+
+## RX Frame Boundaries And Payload Limits
+
+The real-checksum cases in `test_RssiRxFsm.py` reject split and truncated SYNs,
+unexpected continuation SOF, and short `TKEEP` or EOFE on any SYN word. They
+immediately send a valid SYN and DATA to check recovery. Invalid SYNs must
+not publish parameters, initialize sequence state, or write payload.
+Adjacent ACKs must retain their own ACK numbers and checksum results.
+
+DATA limit cases use one, three and four full words plus 0, 1, 5 or 7 bytes
+in a four-word RAM. Oversized new and duplicate DATA must drop without
+validating an ACK or writing past the negotiated or physical limit. The tests
+retain unread DATA, verify its contents and retry with a partial final word.
+
+`test_RssiCoreRx.py` checks that the server ignores a 22-byte SYN and stays
+connected when a corrupt RST follows a valid ACK by zero to two idle clocks.
+With a negotiated 13-byte limit, it checks delivery and cumulative ACKs for
+8 and 9 bytes, rejection of 14 bytes and a 13-byte retry with the same SEQ.
+
+The injected-checksum and checksum-disabled scenarios remain separate from
+these wire-format cases. Run the leaf and core integration checks with:
+
+```bash
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiRxFsm.py \
+    tests/protocols/rssi/test_RssiCoreRx.py
+```
+
+## RX Delivery Timing
+
+`test_RssiRxFsmDelivery.py` checks queued DATA with one, two and four payload
+words, negotiated windows of two and four slots, partial final `TKEEP`, pauses
+between frames and repeated buffer reuse. With no pause, successive queued
+N-word frames must start N+1 clocks apart: three clocks for two-word frames.
+Every beat's data and framing are checked alongside that timing requirement.
+
+The release state can enter READ directly only for an already committed next
+DATA slot. Freshly published slots retain the buffer-check/read sequence so a
+first-word RAM read cannot race the final write. Arrival offsets around the
+preceding frame's release exercise this boundary; a single-slot window checks
+that the released slot is not delivered again. Close/reopen during the queued
+handoff must discard the old connection's remaining frame. These tests use the
+production checksum and synchronous RAM and run in the default suite.
 
 ## Keepalive Compatibility Regression
 
@@ -126,6 +271,57 @@ Run known-issue and extended cases explicitly with:
 RUN_RSSI_KNOWN_ISSUE_TESTS=1 RUN_RSSI_EXTENDED_TESTS=1 \
     ./.venv/bin/python -m pytest -n 0 -q tests/protocols/rssi
 ```
+
+## Wrapper BUSY And Delivery Regression
+
+`test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure` runs by default
+through real RTL client/server wrappers. A finite producer submits 40 distinct
+one-word frames while the server output is stalled. After remote BUSY arrives,
+the sink drains concurrently with the producer and checks every payload and
+SSI field, then checks for trailing output. A monitor records any disconnect
+from connection establishment through the final quiet interval; automatic
+reconnection cannot conceal a failure. Both local and remote BUSY must appear.
+
+The focused case uses retransmission/NULL timeouts of **64/128 clocks**, with
+one clock per timeout unit. The former **16/48** combination retries while ACKs
+are still being processed. The added RX read cycle changes that timing enough
+to replay another stale packet, producing a measured 50-clock gap between
+accepted packets and a NULL-timeout closure before BUSY. In the controlled
+probe, 16/49 fails and 16/50, 16/64 and 64/48 pass. These are measurements for
+this topology and traffic, not universal supported-timeout limits. The default
+64/128 budgets provide margin without making NULL timeout exceed the entire
+transfer. Other wrapper scenarios retain their existing parameters.
+
+The old BUSY-only assertion passed on base RX despite a corrupt 17-word first
+frame. Bypassing READ also reaches BUSY but delivers the wrong first payload.
+Neither is a valid passing baseline for delivery; retain the RX corrections.
+
+```bash
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+```
+
+Diagnostic overrides are included in the simulation build identity. These
+commands intentionally reproduce unresolved timing/keepalive failures:
+
+```bash
+# Original short-timeout failure, before BUSY:
+RSSI_WRAPPER_RETRANS_TOUT=16 RSSI_WRAPPER_NULL_TOUT=48 \
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+
+# Hold output stalled for 256 more clocks after remote BUSY:
+RSSI_WRAPPER_BUSY_HOLD=256 \
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreWrapper.py::test_RssiCoreWrapper_backpressure
+```
+
+The latter reproduces [#1580](https://github.com/slaclab/surf/issues/1580): with
+outstanding DATA, the RTL client cannot send NULL while BUSY suppresses retry,
+and the server eventually expires its receive-liveness timer. This inherited
+TX/monitor interaction is separate from the RX changes. The passing default
+case proves bounded BUSY recovery, not indefinite-stall keepalive or Rogue
+interoperability. Do not raise the timeout and count that limitation as fixed.
 
 ## FIFO Pause/BUSY Regression
 

@@ -234,10 +234,10 @@ begin
 
    end process rdComb;
 
-   -- If fifo is asynchronous, must use async reset on rd side.
+   -- Use async reset on rd side for async FIFOs or when requested.
    rdSeq : process (rdRst, rd_clk) is
    begin
-      if (GEN_SYNC_FIFO_G = false and rdRst = RST_POLARITY_G) then
+      if ((GEN_SYNC_FIFO_G = false or RST_ASYNC_G) and rdRst = RST_POLARITY_G) then
          rdR <= RD_REG_INIT_C after TPD_G;
       elsif (rising_edge(rd_clk)) then
          if (GEN_SYNC_FIFO_G and RST_ASYNC_G = false and rdRst = RST_POLARITY_G) then

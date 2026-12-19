@@ -1,7 +1,13 @@
 -------------------------------------------------------------------------------
 -- Company    : SLAC National Accelerator Laboratory
 -------------------------------------------------------------------------------
--- Description:
+-- Description: Wrapper for the CMAC (CAUI-4) + GTY IP core
+--
+-- NOTE: stableClk is expected to be 156.25 MHz. It drives the IP core's
+--       init_clk, drp_clk and gt_drpclk. The IP cores (Caui4GtyIpCore156MHz
+--       and Caui4GtyIpCore161MHz) were generated with GT_DRP_CLK = 250 MHz;
+--       regenerating them requires a full (not Design_Linking) cmac_usplus
+--       license, otherwise write_bitstream refuses the netlist.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -30,7 +36,7 @@ entity Caui4GtyIpWrapper is
       MAX_PAYLOAD_SIZE_G : positive := 8192);
    port (
       -- Stable Clock and Reset Reference
-      stableClk     : in  sl;                     -- 156.25 MHz
+      stableClk     : in  sl;  -- 156.25 MHz (IP init_clk/drp_clk/gt_drpclk)
       stableRst     : in  sl;
       -- PHY Clock and Reset
       phyClk        : out sl;
@@ -57,7 +63,16 @@ entity Caui4GtyIpWrapper is
       gtRxP         : in  slv(3 downto 0);
       gtRxN         : in  slv(3 downto 0);
       gtTxP         : out slv(3 downto 0);
-      gtTxN         : out slv(3 downto 0));
+      gtTxN         : out slv(3 downto 0);
+      -- GT Eye Scan Reset (async)
+      gtEyeScanRst  : in  slv(3 downto 0)        := (others => '0');
+      -- GT Channel DRP Interfaces (stableClk domain)
+      gtDrpAddr     : in  Slv10Array(3 downto 0) := (others => (others => '0'));
+      gtDrpDi       : in  Slv16Array(3 downto 0) := (others => (others => '0'));
+      gtDrpEn       : in  slv(3 downto 0)        := (others => '0');
+      gtDrpWe       : in  slv(3 downto 0)        := (others => '0');
+      gtDrpDo       : out Slv16Array(3 downto 0);
+      gtDrpRdy      : out slv(3 downto 0));
 end entity Caui4GtyIpWrapper;
 
 architecture mapping of Caui4GtyIpWrapper is
@@ -844,7 +859,7 @@ begin
             gt_rxn_in                            => gtRxN,
             gt_txusrclk2                         => txusrclk2,
             gt_loopback_in                       => gtLoopback,
-            gt_eyescanreset                      => (others => '0'),
+            gt_eyescanreset                      => gtEyeScanRst,
             gt_eyescantrigger                    => (others => '0'),
             gt_rxcdrhold                         => (others => '0'),
             gt_rxpolarity                        => rxPolarity(3 downto 0),
@@ -874,30 +889,30 @@ begin
             gtwiz_reset_tx_datapath              => stableReset,
             gtwiz_reset_rx_datapath              => stableReset,
             gt_drpclk                            => stableClk,
-            gt0_drpdo                            => open,
-            gt0_drprdy                           => open,
-            gt0_drpen                            => '0',
-            gt0_drpwe                            => '0',
-            gt0_drpaddr                          => (others => '0'),
-            gt0_drpdi                            => (others => '0'),
-            gt1_drpdo                            => open,
-            gt1_drprdy                           => open,
-            gt1_drpen                            => '0',
-            gt1_drpwe                            => '0',
-            gt1_drpaddr                          => (others => '0'),
-            gt1_drpdi                            => (others => '0'),
-            gt2_drpdo                            => open,
-            gt2_drprdy                           => open,
-            gt2_drpen                            => '0',
-            gt2_drpwe                            => '0',
-            gt2_drpaddr                          => (others => '0'),
-            gt2_drpdi                            => (others => '0'),
-            gt3_drpdo                            => open,
-            gt3_drprdy                           => open,
-            gt3_drpen                            => '0',
-            gt3_drpwe                            => '0',
-            gt3_drpaddr                          => (others => '0'),
-            gt3_drpdi                            => (others => '0'),
+            gt0_drpdo                            => gtDrpDo(0),
+            gt0_drprdy                           => gtDrpRdy(0),
+            gt0_drpen                            => gtDrpEn(0),
+            gt0_drpwe                            => gtDrpWe(0),
+            gt0_drpaddr                          => gtDrpAddr(0),
+            gt0_drpdi                            => gtDrpDi(0),
+            gt1_drpdo                            => gtDrpDo(1),
+            gt1_drprdy                           => gtDrpRdy(1),
+            gt1_drpen                            => gtDrpEn(1),
+            gt1_drpwe                            => gtDrpWe(1),
+            gt1_drpaddr                          => gtDrpAddr(1),
+            gt1_drpdi                            => gtDrpDi(1),
+            gt2_drpdo                            => gtDrpDo(2),
+            gt2_drprdy                           => gtDrpRdy(2),
+            gt2_drpen                            => gtDrpEn(2),
+            gt2_drpwe                            => gtDrpWe(2),
+            gt2_drpaddr                          => gtDrpAddr(2),
+            gt2_drpdi                            => gtDrpDi(2),
+            gt3_drpdo                            => gtDrpDo(3),
+            gt3_drprdy                           => gtDrpRdy(3),
+            gt3_drpen                            => gtDrpEn(3),
+            gt3_drpwe                            => gtDrpWe(3),
+            gt3_drpaddr                          => gtDrpAddr(3),
+            gt3_drpdi                            => gtDrpDi(3),
             ctl_tx_rsfec_enable                  => '1',
             ctl_rx_rsfec_enable                  => '1',
             ctl_rsfec_ieee_error_indication_mode => '1',
@@ -1073,7 +1088,7 @@ begin
             gt_rxn_in                            => gtRxN,
             gt_txusrclk2                         => txusrclk2,
             gt_loopback_in                       => gtLoopback,
-            gt_eyescanreset                      => (others => '0'),
+            gt_eyescanreset                      => gtEyeScanRst,
             gt_eyescantrigger                    => (others => '0'),
             gt_rxcdrhold                         => (others => '0'),
             gt_rxpolarity                        => rxPolarity(3 downto 0),
@@ -1103,30 +1118,30 @@ begin
             gtwiz_reset_tx_datapath              => stableReset,
             gtwiz_reset_rx_datapath              => stableReset,
             gt_drpclk                            => stableClk,
-            gt0_drpdo                            => open,
-            gt0_drprdy                           => open,
-            gt0_drpen                            => '0',
-            gt0_drpwe                            => '0',
-            gt0_drpaddr                          => (others => '0'),
-            gt0_drpdi                            => (others => '0'),
-            gt1_drpdo                            => open,
-            gt1_drprdy                           => open,
-            gt1_drpen                            => '0',
-            gt1_drpwe                            => '0',
-            gt1_drpaddr                          => (others => '0'),
-            gt1_drpdi                            => (others => '0'),
-            gt2_drpdo                            => open,
-            gt2_drprdy                           => open,
-            gt2_drpen                            => '0',
-            gt2_drpwe                            => '0',
-            gt2_drpaddr                          => (others => '0'),
-            gt2_drpdi                            => (others => '0'),
-            gt3_drpdo                            => open,
-            gt3_drprdy                           => open,
-            gt3_drpen                            => '0',
-            gt3_drpwe                            => '0',
-            gt3_drpaddr                          => (others => '0'),
-            gt3_drpdi                            => (others => '0'),
+            gt0_drpdo                            => gtDrpDo(0),
+            gt0_drprdy                           => gtDrpRdy(0),
+            gt0_drpen                            => gtDrpEn(0),
+            gt0_drpwe                            => gtDrpWe(0),
+            gt0_drpaddr                          => gtDrpAddr(0),
+            gt0_drpdi                            => gtDrpDi(0),
+            gt1_drpdo                            => gtDrpDo(1),
+            gt1_drprdy                           => gtDrpRdy(1),
+            gt1_drpen                            => gtDrpEn(1),
+            gt1_drpwe                            => gtDrpWe(1),
+            gt1_drpaddr                          => gtDrpAddr(1),
+            gt1_drpdi                            => gtDrpDi(1),
+            gt2_drpdo                            => gtDrpDo(2),
+            gt2_drprdy                           => gtDrpRdy(2),
+            gt2_drpen                            => gtDrpEn(2),
+            gt2_drpwe                            => gtDrpWe(2),
+            gt2_drpaddr                          => gtDrpAddr(2),
+            gt2_drpdi                            => gtDrpDi(2),
+            gt3_drpdo                            => gtDrpDo(3),
+            gt3_drprdy                           => gtDrpRdy(3),
+            gt3_drpen                            => gtDrpEn(3),
+            gt3_drpwe                            => gtDrpWe(3),
+            gt3_drpaddr                          => gtDrpAddr(3),
+            gt3_drpdi                            => gtDrpDi(3),
             ctl_tx_rsfec_enable                  => '1',
             ctl_rx_rsfec_enable                  => '1',
             ctl_rsfec_ieee_error_indication_mode => '1',

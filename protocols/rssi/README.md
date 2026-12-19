@@ -9,6 +9,9 @@ packetizer/depacketizer layer around `RssiCore`. `RssiCore` is still useful for
 focused protocol integration tests or custom wrappers that already own stream
 chunking and routing.
 
+See the [hardware loopback procedure](../../tests/protocols/rssi/README.md#hardware-loopback)
+for Rogue PRBS, connection checks and optional SRPv3 monitoring.
+
 ## Application FIFO BUSY
 
 `RssiCore` drives local BUSY from the application output FIFO's pause signal,
@@ -29,6 +32,14 @@ BUSY=0; an immediate falling-edge notification is not implemented. The
 `LocalBusy` register records sticky history until reset or a new connection.
 See the [BUSY integration coverage](../../tests/protocols/rssi/README.md#fifo-pausebusy-regression)
 for the independent wire-peer regression and its recovery limits.
+
+With an RTL client, sustained BUSY while DATA remains unacknowledged can block
+NULL transmission as well as retransmission, eventually causing the server's
+receive-liveness timeout. This inherited limitation is tracked separately in
+[#1580](https://github.com/slaclab/surf/issues/1580); increasing the timeout only
+postpones it. The [wrapper regression](../../tests/protocols/rssi/README.md#wrapper-busy-and-delivery-regression)
+checks exact delivery and continuous connection during bounded BUSY recovery,
+and provides a diagnostic reproduction of the prolonged-stall failure.
 
 ## Keepalive Compatibility Contract
 
@@ -215,52 +226,71 @@ For direct `RssiCore`, keep these relationships valid:
 - `MAX_SEG_SIZE_G <= (2**SEGMENT_ADDR_SIZE_G)*8`
 - `SEGMENT_ADDR_SIZE_G` is the number of 64-bit payload words per segment.
 
+## DATA And BUSY
+
+DATA carries payload and an ACK. SYN, EACK, RST, and NULL are clear; BUSY may
+be set. BUSY reports the sender's receive-side backpressure independently of
+its outgoing payload. This matches the clarification to the
+[RSSI specification](https://confluence.slac.stanford.edu/spaces/ppareg/pages/211782868/Reliable+SLAC+Streaming+Protocol+RSSI)
+and the existing SURF header generator and Rogue transmitter.
+
+RX enforces the negotiated DATA payload limit in bytes. With a 13-byte
+limit, a full eight-byte word can be followed by up to five valid bytes
+on the final word. The receiver uses `TKEEP` to check that word and drops
+oversized DATA without accepting its ACK. SYN always requires three full
+eight-byte words, including both checksum bytes.
+
+A duplicate of the most recently accepted DATA segment does not rewrite the
+receive buffer or produce another application frame. Its ACK is still reported
+when the header, ACK window, and payload termination pass validation. This
+allows acknowledgment progress for traffic in the opposite direction.
+
+Already buffered DATA segments drain to the application with one idle clock
+between frames when pause is clear. Thus queued two-word segments start three
+clocks apart. The receiver retains the synchronous RAM read wait for newly
+published segments; this is an application-buffer rate, not an end-to-end
+transport throughput guarantee.
+
 ## Regression Coverage
 
-Cocotb regression coverage under `tests/protocols/rssi/` includes:
-Stable cases, including the monitor and core keepalive regressions, run by
-default. Set `RUN_RSSI_KNOWN_ISSUE_TESTS=1` to enable gated characterization
-cases; see the [test guide](../../tests/protocols/rssi/README.md).
+Run the default suite with:
 
-- Module-level checksum, header, RX FSM, TX FSM, monitor, connection FSM, and
-  AXI-Lite register-interface tests.
-- `test_RssiCoreKeepalive.py`: default-enabled server-core integration with
-  SYN negotiation, checked DATA delivery, ACK-only reverse traffic for four
-  NULL timeout periods, and NULL-timeout closure when the peer becomes silent.
-- `test_RssiCore.py`: direct `RssiCore` client/server integration with
-  connection, parameter negotiation, payload delivery, retransmission,
-  checksum-corruption recovery, keepalive, missing-keepalive close, explicit
-  close, close/reopen lifecycle, partial `TKEEP` delivery, transport
-  backpressure stalls, and backpressure-driven BUSY reporting. Focused pytest
-  entries also cover duplicate-free BUSY recovery, AXI-Lite controlled
-  open/parameter writes/status/counter reads/checksum injection/close, and
-  `HEADER_CHKSUM_EN_G=false` connection/payload delivery.
-- `test_RssiCoreWrapper.py`: one-stream `RssiCoreWrapper` smoke coverage across
-  bypass-chunker and legacy packetizer/depacketizer modes, including
-  `WINDOW_ADDR_SIZE_G` values 1, 2, and 3 and `MAX_SEG_SIZE_G` values 64, 128,
-  and 256. Partial-`TKEEP` coverage compares only bytes selected by `TKEEP`;
-  bytes outside `TKEEP` are not part of the payload contract and may be changed
-  by the packetizer path.
-- `test_RssiCoreWrapperMultiStream.py`: two-stream `RssiCoreWrapper` active-open
-  and routed client-to-server payload coverage with `APP_STREAMS_G=2`, routed
-  stream destinations, `APP_ILEAVE_EN_G=true`, and the
-  packetizer2/depacketizer2 path. The routed payload test waits after RSSI
-  connection so the server-side `AxiStreamDepacketizer2` can finish
-  initializing its per-`TDEST` route state. Extended coverage covers
-  bidirectional routing, routed partial-`TKEEP` and EOFE preservation through
-  the packetizer2 application boundary, one routed DATA loss/retransmit case,
-and a second window/segment-size parameter set. Run it with `RUN_RSSI_KNOWN_ISSUE_TESTS=1` (and `RUN_RSSI_EXTENDED_TESTS=1` for extended cases).
+```sh
+make MODULES="$PWD" import
+.venv/bin/pytest -q tests/protocols/rssi
+```
 
-Current EOFE behavior is path-specific in the regression suite: direct
-`RssiCore` and the one-stream legacy wrapper path clear application EOFE on
-receive, while the packetizer2 routed wrapper path preserves EOFE at the routed
-application boundary.
+Default coverage includes the checksum and header generator, RX and TX FSMs,
+monitor, connection FSM, the core keepalive regression, and the focused core-RX
+entries described below. AXI-Lite and broad core/wrapper regressions remain
+gated by `RUN_RSSI_KNOWN_ISSUE_TESTS=1`; see the
+[test guide](../../tests/protocols/rssi/README.md).
+Their presence in the tree does not mean they pass by default.
 
-Known remaining test gaps:
+- `test_RssiRxFsm.py` uses the production synchronous payload RAM. It checks
+  DATA+BUSY with one-word, two-word and full-buffer payloads and partial final
+  `TKEEP`; duplicate ACK validation without RAM writes or second delivery;
+  a wrapped, occupied receive window; malformed duplicate rejection; closure
+  before the first beat, mid-frame, before the final beat and at completion;
+  and the actual PyRogue application-state map. A separate case connects the
+  real checksum block for standalone and contiguous SYN/DATA traffic and
+  malformed-SYN recovery. Checksum-disabled behavior has its own entry.
+- `test_RssiConnFsm.py::test_RssiConnFsm_timeout` checks bounded retries and
+  timeout closure in both client and server modes. The full connection suite
+  also runs by default, including parameter negotiation and rejection.
+- `test_RssiCoreRx.py` checks real client/server negotiation and drives an
+  independent Python wire peer into a server core. The latter exercises the
+  real checksum, payload RAM and application FIFO through DATA+BUSY,
+  duplicate suppression, sequence wrap, and close/reopen with unread data.
+  Unexpected application output is an error; the test does not drain it away.
+- `test_RssiCoreKeepalive.py` checks server-core SYN negotiation, checked DATA
+  delivery, ACK-only reverse traffic for four NULL timeout periods, and
+  NULL-timeout closure when the peer becomes silent.
 
-- Hardware resource reduction from smaller `WINDOW_ADDR_SIZE_G` values still
-  needs synthesis or target-level validation. The cocotb tests prove
-  elaboration and basic behavior, not BRAM inference.
-- Repeated same-direction DATA loss without an intervening clean ACK/drain
-  interval remains a future characterization item if that behavior becomes part
-  of the hardware contract.
+Broader core and wrapper regressions remain opt-in. A passing default run does
+not establish complete retransmission, backpressure, or wrapper integration
+coverage.
+
+Simulation does not establish FPGA resource use or timing closure. Check
+synthesis and timing reports for the window and segment sizes used by your
+target.

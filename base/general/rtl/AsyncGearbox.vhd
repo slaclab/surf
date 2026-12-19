@@ -82,7 +82,8 @@ begin
    fastClk <= slaveClk when SLAVE_FASTER_C else masterClk;
    fastRst <= slaveRst when SLAVE_FASTER_C else masterRst;
 
-   asyncFifoRst <= slaveRst or masterRst;
+   -- Hold the FIFO in reset whenever either domain reset is asserted, for either RST_POLARITY_G
+   asyncFifoRst <= (slaveRst or masterRst) when (RST_POLARITY_G = '1') else (slaveRst and masterRst);
 
    GEN_EN_EXT_CTRL : if (EN_EXT_CTRL_G) generate
 

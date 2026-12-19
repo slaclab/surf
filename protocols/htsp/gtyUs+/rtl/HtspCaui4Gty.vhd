@@ -4,6 +4,9 @@
 -- Company    : SLAC National Accelerator Laboratory
 -------------------------------------------------------------------------------
 -- Description: Wrapper for HTSP Ethernet with GTY-based CAUI4 PHY
+--
+-- NOTE: stableClk is expected to be 156.25 MHz (see Caui4GtyIpWrapper). It is
+--       also the DRP clock of the GT channel DRP bridges when EN_DRP_G = true.
 -------------------------------------------------------------------------------
 -- This file is part of 'SLAC Firmware Standard Library'.
 -- It is subject to the license terms in the LICENSE.txt file found in the
@@ -48,10 +51,16 @@ entity HtspCaui4Gty is
       TX_POST_CURSOR_G      : Slv5Array(3 downto 0)       := (others => "00011");
       -- AXI-Lite Settings
       AXIL_WRITE_EN_G       : boolean                     := false;  -- Set to false when on remote end of a link
-      AXIL_CLK_FREQ_G       : real                        := 156.25E+6);
+      AXIL_CLK_FREQ_G       : real                        := 156.25E+6;
+      -- GT DRP and Eye Scan Control Settings:
+      --    EN_DRP_G=false: HtspAxiL only (4 kB AXI-Lite window)
+      --    EN_DRP_G=true:  adds the GT control and DRP registers (32 kB window).
+      --                    They are writable independently of AXIL_WRITE_EN_G,
+      --                    which only gates the HtspAxiL controls.
+      EN_DRP_G              : boolean                     := false);
    port (
       -- Stable Clock and Reset
-      stableClk       : in  sl;         -- GT needs a stable clock to "boot up"
+      stableClk       : in  sl;         -- GT needs a stable clock to "boot up", 156.25 MHz
       stableRst       : in  sl;
       -- HTSP Clock and Reset
       htspClk         : out sl;
@@ -91,6 +100,46 @@ end HtspCaui4Gty;
 
 architecture mapping of HtspCaui4Gty is
 
+   -------------------------------------------------------------------
+   -- AXI-Lite address map when EN_DRP_G=true (offset within the 32 kB window;
+   -- address bits 31:15 are ignored, so no base address generic is needed)
+   --    0x0000:0x0FFF = HtspAxiL registers
+   --    0x1000:0x1FFF = GT control registers (0x1100 = EyeScanReset[3:0])
+   --    0x4000:0x4FFF = GT lane 0 DRP
+   --    0x5000:0x5FFF = GT lane 1 DRP
+   --    0x6000:0x6FFF = GT lane 2 DRP
+   --    0x7000:0x7FFF = GT lane 3 DRP
+   -------------------------------------------------------------------
+   constant HTSP_INDEX_C       : natural := 0;
+   constant CTRL_INDEX_C       : natural := 1;
+   constant DRP_INDEX_C        : natural := 2;  -- 2 to 5 = GT lane 0 to 3 DRP
+   constant NUM_AXIL_MASTERS_C : natural := 6;
+
+   constant XBAR_CONFIG_C : AxiLiteCrossbarMasterConfigArray(NUM_AXIL_MASTERS_C-1 downto 0) := (
+      0 => (baseAddr => x"0000_0000", addrBits => 12, connectivity => x"FFFF"),
+      1 => (baseAddr => x"0000_1000", addrBits => 12, connectivity => x"FFFF"),
+      2 => (baseAddr => x"0000_4000", addrBits => 12, connectivity => x"FFFF"),
+      3 => (baseAddr => x"0000_5000", addrBits => 12, connectivity => x"FFFF"),
+      4 => (baseAddr => x"0000_6000", addrBits => 12, connectivity => x"FFFF"),
+      5 => (baseAddr => x"0000_7000", addrBits => 12, connectivity => x"FFFF"));
+
+   signal xbarReadMaster  : AxiLiteReadMasterType  := AXI_LITE_READ_MASTER_INIT_C;
+   signal xbarWriteMaster : AxiLiteWriteMasterType := AXI_LITE_WRITE_MASTER_INIT_C;
+
+   signal axilReadMasters  : AxiLiteReadMasterArray(NUM_AXIL_MASTERS_C-1 downto 0)  := (others => AXI_LITE_READ_MASTER_INIT_C);
+   signal axilReadSlaves   : AxiLiteReadSlaveArray(NUM_AXIL_MASTERS_C-1 downto 0)   := (others => AXI_LITE_READ_SLAVE_EMPTY_DECERR_C);
+   signal axilWriteMasters : AxiLiteWriteMasterArray(NUM_AXIL_MASTERS_C-1 downto 0) := (others => AXI_LITE_WRITE_MASTER_INIT_C);
+   signal axilWriteSlaves  : AxiLiteWriteSlaveArray(NUM_AXIL_MASTERS_C-1 downto 0)  := (others => AXI_LITE_WRITE_SLAVE_EMPTY_DECERR_C);
+
+   signal gtCtrl       : Slv32Array(0 downto 0)  := (others => (others => '0'));
+   signal gtEyeScanRst : slv(3 downto 0)         := (others => '0');
+   signal gtDrpAddr    : Slv10Array(3 downto 0)  := (others => (others => '0'));
+   signal gtDrpDi      : Slv16Array(3 downto 0)  := (others => (others => '0'));
+   signal gtDrpEn      : slv(3 downto 0)         := (others => '0');
+   signal gtDrpWe      : slv(3 downto 0)         := (others => '0');
+   signal gtDrpDo      : Slv16Array(3 downto 0)  := (others => (others => '0'));
+   signal gtDrpRdy     : slv(3 downto 0)         := (others => '0');
+
    signal phyClk     : sl;
    signal phyRst     : sl;
    signal phyUsrRst  : sl;
@@ -120,6 +169,92 @@ begin
 
    assert (isPowerOf2(TX_MAX_PAYLOAD_SIZE_G) = true)
       report "MAX_PAYLOAD_SIZE_G must be power of 2" severity failure;
+
+   GEN_DRP : if (EN_DRP_G) generate
+
+      -- Decode the 32 kB window only: clear address bits 31:15 ahead of the crossbar
+      process (axilReadMaster, axilWriteMaster) is
+         variable rdMaster : AxiLiteReadMasterType;
+         variable wrMaster : AxiLiteWriteMasterType;
+      begin
+         rdMaster                      := axilReadMaster;
+         rdMaster.araddr(31 downto 15) := (others => '0');
+         wrMaster                      := axilWriteMaster;
+         wrMaster.awaddr(31 downto 15) := (others => '0');
+         xbarReadMaster                <= rdMaster;
+         xbarWriteMaster               <= wrMaster;
+      end process;
+
+      U_XBAR : entity surf.AxiLiteCrossbar
+         generic map (
+            TPD_G              => TPD_G,
+            NUM_SLAVE_SLOTS_G  => 1,
+            NUM_MASTER_SLOTS_G => NUM_AXIL_MASTERS_C,
+            MASTERS_CONFIG_G   => XBAR_CONFIG_C)
+         port map (
+            axiClk              => axilClk,
+            axiClkRst           => axilRst,
+            sAxiWriteMasters(0) => xbarWriteMaster,
+            sAxiWriteSlaves(0)  => axilWriteSlave,
+            sAxiReadMasters(0)  => xbarReadMaster,
+            sAxiReadSlaves(0)   => axilReadSlave,
+            mAxiWriteMasters    => axilWriteMasters,
+            mAxiWriteSlaves     => axilWriteSlaves,
+            mAxiReadMasters     => axilReadMasters,
+            mAxiReadSlaves      => axilReadSlaves);
+
+      -- AxiLiteRegs map: 0x100 = EyeScanReset[3:0] (RW, one bit per GT lane, GT EYESCANRESET
+      -- port is async), 0x000 = read-only copy
+      U_GtCtrl : entity surf.AxiLiteRegs
+         generic map (
+            TPD_G           => TPD_G,
+            NUM_WRITE_REG_G => 1,
+            NUM_READ_REG_G  => 1)
+         port map (
+            axiClk         => axilClk,
+            axiClkRst      => axilRst,
+            axiReadMaster  => axilReadMasters(CTRL_INDEX_C),
+            axiReadSlave   => axilReadSlaves(CTRL_INDEX_C),
+            axiWriteMaster => axilWriteMasters(CTRL_INDEX_C),
+            axiWriteSlave  => axilWriteSlaves(CTRL_INDEX_C),
+            writeRegister  => gtCtrl,
+            readRegister   => gtCtrl);
+
+      gtEyeScanRst <= gtCtrl(0)(3 downto 0);
+
+      GEN_LANE : for i in 3 downto 0 generate
+         -- DRP bridge is reset by stableRst only, so it stays usable across an HTSP RxReset
+         U_GtDrp : entity surf.AxiLiteToDrp
+            generic map (
+               TPD_G        => TPD_G,
+               COMMON_CLK_G => false,
+               ADDR_WIDTH_G => 10,
+               DATA_WIDTH_G => 16)
+            port map (
+               axilClk         => axilClk,
+               axilRst         => axilRst,
+               axilReadMaster  => axilReadMasters(DRP_INDEX_C+i),
+               axilReadSlave   => axilReadSlaves(DRP_INDEX_C+i),
+               axilWriteMaster => axilWriteMasters(DRP_INDEX_C+i),
+               axilWriteSlave  => axilWriteSlaves(DRP_INDEX_C+i),
+               drpClk          => stableClk,
+               drpRst          => stableRst,
+               drpRdy          => gtDrpRdy(i),
+               drpEn           => gtDrpEn(i),
+               drpWe           => gtDrpWe(i),
+               drpAddr         => gtDrpAddr(i),
+               drpDi           => gtDrpDi(i),
+               drpDo           => gtDrpDo(i));
+      end generate GEN_LANE;
+
+   end generate GEN_DRP;
+
+   NO_DRP : if (not EN_DRP_G) generate
+      axilReadMasters(HTSP_INDEX_C)  <= axilReadMaster;
+      axilReadSlave                  <= axilReadSlaves(HTSP_INDEX_C);
+      axilWriteMasters(HTSP_INDEX_C) <= axilWriteMaster;
+      axilWriteSlave                 <= axilWriteSlaves(HTSP_INDEX_C);
+   end generate NO_DRP;
 
    REAL_HTSP : if (not ROGUE_SIM_EN_G) generate
 
@@ -186,10 +321,10 @@ begin
             -- AXI-Lite Register Interface (axilClk domain)
             axilClk         => axilClk,
             axilRst         => axilRst,
-            axilReadMaster  => axilReadMaster,
-            axilReadSlave   => axilReadSlave,
-            axilWriteMaster => axilWriteMaster,
-            axilWriteSlave  => axilWriteSlave);
+            axilReadMaster  => axilReadMasters(HTSP_INDEX_C),
+            axilReadSlave   => axilReadSlaves(HTSP_INDEX_C),
+            axilWriteMaster => axilWriteMasters(HTSP_INDEX_C),
+            axilWriteSlave  => axilWriteSlaves(HTSP_INDEX_C));
 
       --------------------------
       -- Help with making timing
@@ -233,6 +368,14 @@ begin
             txDiffCtrl    => txDiffCtrl,
             txPreCursor   => txPreCursor,
             txPostCursor  => txPostCursor,
+            -- GT Eye Scan Reset and DRP
+            gtEyeScanRst  => gtEyeScanRst,
+            gtDrpAddr     => gtDrpAddr,
+            gtDrpDi       => gtDrpDi,
+            gtDrpEn       => gtDrpEn,
+            gtDrpWe       => gtDrpWe,
+            gtDrpDo       => gtDrpDo,
+            gtDrpRdy      => gtDrpRdy,
             -- GT Ports
             gtRefClkP     => gtRefClkP,
             gtRefClkN     => gtRefClkN,
@@ -273,10 +416,10 @@ begin
             -- AXI-Lite Register Interface (axilClk domain)
             axilClk         => axilClk,
             axilRst         => axilRst,
-            axilReadMaster  => axilReadMaster,
-            axilReadSlave   => axilReadSlave,
-            axilWriteMaster => axilWriteMaster,
-            axilWriteSlave  => axilWriteSlave);
+            axilReadMaster  => axilReadMasters(HTSP_INDEX_C),
+            axilReadSlave   => axilReadSlaves(HTSP_INDEX_C),
+            axilWriteMaster => axilWriteMasters(HTSP_INDEX_C),
+            axilWriteSlave  => axilWriteSlaves(HTSP_INDEX_C));
 
       U_htspRefClk : IBUFDS_GTE4
          generic map (

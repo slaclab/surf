@@ -23,6 +23,7 @@ import time
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import pyrogue as pr
+import rogue
 
 
 class _AdcDdrCalibrationStopped(Exception):
@@ -396,6 +397,9 @@ class AdcDdrCalibration(pr.Process):
             pn23Mode: int = 5,
             **kwargs: Any) -> None:
         """Construct a calibration process for one normalized ADC readout."""
+
+        # Process.setTotalSteps(), setStep() and incrementSteps() added in rogue v6.9.0
+        rogue.Version.minVersion('6.9.0')
 
         self._config = config
         self._readout = readout

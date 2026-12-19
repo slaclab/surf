@@ -316,7 +316,7 @@ begin
 
          pipeAxisMaster.tStrb <= (others => '0');
          if(TSTRB_EN_C) then
-            pipeAxisMaster.tStrb(1*MST_BYTES_C-1 downto 0) <= r.tData(1*MST_BYTES_C-1 downto 0);
+            pipeAxisMaster.tStrb(1*MST_BYTES_C-1 downto 0) <= r.tStrb(1*MST_BYTES_C-1 downto 0);
          else
             pipeAxisMaster.tStrb(1*MST_BYTES_C-1 downto 0) <= (others => '1');
          end if;

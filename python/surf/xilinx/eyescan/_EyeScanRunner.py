@@ -36,7 +36,7 @@ import signal
 import socket
 import sys
 import threading
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import click
 import numpy as np
@@ -70,7 +70,8 @@ __all__ = [
 ]
 
 # GT DRP words shared with the sampler, read as evidence before and after a run
-GT_WORDS = (0x3C, 0x4F, 0x93, 0x97)
+# 0x94 holds the eye-scan 4T clock phase bits a GTHE4 scan forces and restores
+GT_WORDS = (0x3C, 0x4F, 0x93, 0x94, 0x97)
 
 # Bits of GT word 0x3C that a run leaves set (ES_ERRDET_EN and ES_EYE_SCAN_EN)
 ENABLE_BITS = 0x0300
@@ -147,7 +148,28 @@ class EyeScanLink:
         Two selected lanes whose keys compare equal reset each other's GT
         through their RX reset hooks, so the runner refuses to scan them in
         parallel. The key is typically the device that owns the reset; its
-        ``path`` names it in the refusal.
+        ``path`` names it in the refusal. See also :meth:`resetDomain`.
+        """
+        return None
+
+    def resetDomain(self) -> Any:
+        """Return the key of the shared RX reset that reaches this lane's GT, whether or not its own hook uses it.
+
+        The runner refuses to scan two selected lanes in parallel when the
+        ``resetGroup`` key of one equals the ``resetDomain`` key of the other,
+        so a lane on a per-lane reset (``resetGroup`` ``None``) is still kept
+        out of a parallel run with a lane whose hook resets the whole core.
+        The default is :meth:`resetGroup`.
+        """
+        return self.resetGroup()
+
+    def loopbackGroup(self) -> Any:
+        """Return the key of the loopback control this lane shares with other lanes, or ``None`` when it is its own.
+
+        Every lane saves, sets and restores the loopback around its own scan,
+        so two selected lanes whose keys compare equal would overwrite each
+        other's mode mid-scan when run in parallel; the runner refuses
+        ``--parallel true`` with ``--loopback`` for them.
         """
         return None
 
@@ -275,7 +297,7 @@ def addEyeScanArguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
         required = False,
         default  = 'Auto',
         choices  = ['Auto', 'Always', 'Never'],
-        help     = "when the run resets the RX: Auto and Always reset on every activation (no hook refuses the run), Never only sets the enables",
+        help     = "when the run resets the RX: Auto and Always reset on every activation (no hook refuses the run), Never only sets the enables (and, on UltraScale+ GTH, forces the eye-scan clock phase)",
     )
 
     parser.add_argument(
@@ -436,7 +458,7 @@ def addEyeScanArguments(parser: argparse.ArgumentParser) -> argparse.ArgumentPar
         type     = argBool,
         required = False,
         default  = True,
-        help     = "Bathtub, Eye and Margin: scan every selected lane at the same time under one combined progress bar and print the per-lane lines once every lane ended; false scans one lane at a time with a bar per lane. Status and Probe always run one lane at a time. Refused when two selected lanes share one RX reset (see EyeScanLink.resetGroup)",
+        help     = "Bathtub, Eye and Margin: scan every selected lane at the same time under one combined progress bar and print the per-lane lines once every lane ended; false scans one lane at a time with a bar per lane. Status and Probe always run one lane at a time. Refused when the RX reset of one selected lane reaches another (see EyeScanLink.resetGroup and resetDomain), or one loopback control with --loopback (see EyeScanLink.loopbackGroup)",
     )
 
     return parser
@@ -528,18 +550,28 @@ def prepareEyeScan(args: argparse.Namespace, numLane: int) -> EyeScanPlan:
 
 # Refuse a run a lane cannot take, with reads only, before any lane is written
 def checkLanes(targets, args):
-    # Lanes on one shared RX reset would reset each other's GT mid-scan when run in parallel
+    # A lane whose RX reset hook also reaches another lane's GT would reset it mid-scan when run in parallel
     if args.parallel and args.mode in SCAN_MODES and len(targets) > 1:
+        keys = [(t.lane, t.link.resetGroup(), t.link.resetDomain()) for t in targets if t.link is not None]
+        for i, (lane, group, domain) in enumerate(keys):
+            for otherLane, otherGroup, otherDomain in keys[i + 1:]:
+                for reset, reached in ((group, otherDomain), (otherGroup, domain)):
+                    if reset is not None and reset == reached:
+                        raise ValueError(
+                            f'Invalid lanes {lane} and {otherLane}: one RX reset ({getattr(reset, "path", reset)}) '
+                            'covers both, so they cannot scan in parallel; use --parallel false')
+    # Lanes on one shared loopback control would overwrite each other's mode mid-scan when run in parallel
+    if args.loopback is not None and args.parallel and args.mode in SCAN_MODES and len(targets) > 1:
         owners = []
         for target in targets:
-            group = None if target.link is None else target.link.resetGroup()
+            group = None if target.link is None else target.link.loopbackGroup()
             if group is None:
                 continue
             for seenGroup, seenLane in owners:
                 if seenGroup == group:
                     raise ValueError(
-                        f'Invalid lanes {seenLane} and {target.lane}: one RX reset ({getattr(group, "path", group)}) '
-                        'covers both, so they cannot scan in parallel; use --parallel false')
+                        f'Invalid lanes {seenLane} and {target.lane}: one loopback control ({getattr(group, "path", group)}) '
+                        'covers both, so --loopback cannot be used with a parallel scan; use --parallel false')
             owners.append((group, target.lane))
     for target in targets:
         lane, gt = target.lane, target.gt
@@ -608,7 +640,7 @@ class RawWordReader(rim.Master):
             raise RuntimeError(f'Read of 0x{address:08X} failed ({error})')
         return int.from_bytes(data, 'little')
 
-# Raw GT words 0x3C, 0x4F, 0x93, 0x97 (low 16 bits, read through the GT device) and the raw words of the link, as hex strings
+# Raw GT words 0x3C, 0x4F, 0x93, 0x94, 0x97 (low 16 bits, read through the GT device) and the raw words of the link, as hex strings
 def readRawWords(reader, target):
     words = {f'0x{word:02X}': f'0x{reader.read32(word << 2) & 0xFFFF:04X}' for word in GT_WORDS}
     if target.link is not None:
@@ -650,6 +682,12 @@ def runStatusLane(target):
     width   = f'REFUSED({state.widthError})' if state.widthError is not None else str(state.bitsPerSample)
     rxDiv   = 'None' if state.rxOutDiv is None else str(state.rxOutDiv)
     rangeUi = 'None' if state.horzHalfRange is None else f'+-{state.horzHalfRange}'
+    if state.usePcsClkPhaseSel is None:
+        phase = 'n/a'
+    elif state.usePcsClkPhaseSel:
+        phase = f'forced:{state.esClkPhaseSel}'
+    else:
+        phase = 'auto'
     fields  = {} if target.link is None else target.link.statusFields()
     return (
         f'Lane[{target.lane}] '
@@ -662,6 +700,7 @@ def runStatusLane(target):
         f'W={width} '
         f'RxOutDiv={rxDiv} '
         f'Range={rangeUi} '
+        f'ClkPhase={phase} '
         + ''.join(f'{key}={value} ' for key, value in fields.items())
         + f'Hook={eyeScan.RxResetHook.get()} '
         f'LineRate={eyeScan.LineRateGbps.value():g}'
@@ -961,7 +1000,7 @@ def printRawWords(lane, meta):
     before, after = meta.get('rawBefore'), meta.get('rawAfter')
     if before is None or after is None:
         return
-    shared = all(before[key] == after[key] for key in ('0x4F', '0x93', '0x97'))
+    shared = all(before[key] == after[key] for key in ('0x4F', '0x93', '0x94', '0x97'))
     word3c = (int(before['0x3C'], 16) & ~ENABLE_BITS) == (int(after['0x3C'], 16) & ~ENABLE_BITS)
     gtKeys = {f'0x{word:02X}' for word in GT_WORDS}
     link   = ''.join(
@@ -969,7 +1008,7 @@ def printRawWords(lane, meta):
         for key in before if key not in gtKeys
     )
     print(
-        f'Lane[{lane}] raw words: 0x4F/0x93/0x97 {"unchanged" if shared else "CHANGED"}, '
+        f'Lane[{lane}] raw words: 0x4F/0x93/0x94/0x97 {"unchanged" if shared else "CHANGED"}, '
         f'0x3C {"unchanged except bits 9:8" if word3c else "CHANGED"}{link}'
     )
 
@@ -1182,17 +1221,23 @@ def outcomeStatuses(outcome):
 # that is scanning aborts at its next check and a lane that starts later ends ABORTED before it writes anything
 class _RunState:
 
-    def __init__(self):
-        self.stop     = False
-        self._noticed = False
+    # isAborted is the second stop source besides Ctrl-C: a callable a caller without a terminal (a server's
+    # Stop command) hands over, polled wherever the stop flag is read
+    def __init__(self, isAborted=None):
+        self.stop       = False
+        self._noticed   = False
+        self._isAborted = isAborted
 
     # Control of a lane: its abort source is the stop flag, whenever the lane starts
     def control(self, onProgress=None):
         return ScanControl(isAborted = self.aborted, onProgress = onProgress)
 
-    # True once a stop was requested. The main thread prints the notice when it first sees the stop from normal
-    # code (a sequential lane checks its control; a parallel run polls in its bar loop)
+    # True once a stop was requested, by Ctrl-C or by the callable (a stop is kept once seen). The main thread
+    # prints the notice when it first sees the stop from normal code (a sequential lane checks its control; a
+    # parallel run polls in its bar loop)
     def aborted(self):
+        if not self.stop and self._isAborted is not None and self._isAborted():
+            self.stop = True
         if self.stop and threading.current_thread() is threading.main_thread():
             self.notice()
         return self.stop
@@ -1205,7 +1250,7 @@ class _RunState:
 
     # True when a stop was requested or a lane ended ABORTED, so the run ends after the lane
     def stopAfterLane(self, statuses):
-        return self.stop or any(status == ScanStatus.ABORTED.value for status in statuses)
+        return self.aborted() or any(status == ScanStatus.ABORTED.value for status in statuses)
 
     # Record the stop request; a second Ctrl-C raises KeyboardInterrupt. The handler runs on the main thread
     # between two of its bytecodes, so it takes no lock and prints nothing: the lanes observe the flag
@@ -1320,7 +1365,7 @@ def runParallelLanes(targets, args, folder, state, info, surfText, extraMeta):
             for thread in threads:
                 thread.start()
             while True:
-                if state.stop:
+                if state.aborted():
                     state.notice()
                 alive  = [thread for thread in threads if thread.is_alive()]
                 target = int(PARALLEL_BAR_STEPS * sum(fractions.values()) / len(lanes))
@@ -1338,7 +1383,8 @@ def runEyeScan(
         plan: EyeScanPlan,
         targets: Iterable[EyeScanLane],
         version: Any = None,
-        extraMeta: Mapping | None = None) -> int:
+        extraMeta: Mapping | None = None,
+        isAborted: Callable[[], bool] | None = None) -> int:
     """Run the selected mode on every lane of the plan.
 
     Call it with the root started, after ``prepareEyeScan``. A Bathtub, Eye or
@@ -1350,9 +1396,11 @@ def runEyeScan(
     combined progress bar; the lines of each lane print in lane order once
     every lane ended, and a lane that raises ends ``ERROR`` without stopping
     the others. Otherwise, and always in Status and Probe, the lanes run one at
-    a time. A parallel run of two lanes whose links share one RX reset (the
-    same ``EyeScanLink.resetGroup``) is refused, as their hooks would reset
-    each other's GT mid-scan.
+    a time. A parallel run of two lanes is refused when the RX reset of one
+    (its ``EyeScanLink.resetGroup``) reaches the other (its
+    ``EyeScanLink.resetDomain``), as that hook would reset the other GT
+    mid-scan, and so is a parallel ``--loopback`` run of two
+    lanes that share one loopback control (``EyeScanLink.loopbackGroup``).
 
     A Ctrl-C aborts every running scan, which restores its registers and saves
     its partial result, and a lane that has not started yet ends ``ABORTED``
@@ -1360,6 +1408,13 @@ def runEyeScan(
     printed. A second Ctrl-C raises ``KeyboardInterrupt``. The handler only
     records the stop request, is only installed from the main thread and the
     previous handler is restored at the end.
+
+    ``isAborted`` is a second stop source for a caller without a terminal, a
+    server's Stop command for example: every lane polls it at every point and
+    every 50 ms wait slice, the parallel bar loop polls it too, and once it
+    returns True the run ends as a Ctrl-C ends it (the lane in progress
+    restores its registers and ends ``ABORTED``, later lanes end ``ABORTED``
+    before a write, exit code 2).
 
     Parameters
     ----------
@@ -1374,6 +1429,8 @@ def runEyeScan(
         information when given.
     extraMeta : mapping, optional
         Extra metadata merged into the metadata of every lane.
+    isAborted : callable, optional
+        Returns True when the run must stop; polled while the lanes run.
 
     Returns
     -------
@@ -1419,7 +1476,7 @@ def runEyeScan(
     print(f'Run folder: {folder}')
     info     = cardInfo(version)
     surfText = surfVersion()
-    state    = _RunState()
+    state    = _RunState(isAborted)
     install  = threading.current_thread() is threading.main_thread()
     if install:
         handler = signal.signal(signal.SIGINT, state.onSigint)
@@ -1453,4 +1510,4 @@ def runEyeScan(
 
     # A stop request always ends the run with the interrupted status, whether it skipped or aborted lanes or came
     # after the last lane ended
-    return 2 if failed or state.stop else 0
+    return 2 if failed or state.aborted() else 0

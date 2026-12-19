@@ -7,4 +7,6 @@
 ## may be copied, modified, propagated, or distributed except according to
 ## the terms contained in the LICENSE.txt file.
 ##############################################################################
-from surf.protocols.htsp._HtspAxiL import *
+from surf.protocols.htsp._HtspAxiL        import *
+from surf.protocols.htsp._HtspCaui4GtyGt  import *
+from surf.protocols.htsp._HtspEyeScanLink import *
