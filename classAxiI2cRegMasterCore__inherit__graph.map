@@ -1,9 +1,11 @@
 <map id="AxiI2cRegMasterCore" name="AxiI2cRegMasterCore">
 <area shape="rect" id="Node000001" title=" " alt="" coords="184,308,346,336"/>
-<area shape="rect" id="Node000009" href="$classSff8472Core.html" title=" " alt="" coords="145,384,246,411"/>
-<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="244,346,209,385,206,381,240,349"/>
-<area shape="rect" id="Node000010" href="$classAxiI2cRegMaster.html" title=" " alt="" coords="270,384,401,411"/>
-<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="289,344,326,383,320,383,287,349"/>
+<area shape="rect" id="Node000009" href="$classSff8472Core.html" title=" " alt="" coords="75,384,175,411"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="224,345,151,386,148,381,228,342"/>
+<area shape="rect" id="Node000010" href="$classAxiI2cRegMaster.html" title=" " alt="" coords="199,384,330,411"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="266,349,267,385,262,382,263,354"/>
+<area shape="rect" id="Node000012" href="$classI2cRegTableTb.html" title=" " alt="" coords="355,384,470,411"/>
+<area shape="poly" id="edge11_Node000001_Node000012" title=" " alt="" coords="305,340,389,383,384,384,304,346"/>
 <area shape="rect" id="Node000002" href="$classAxiLiteMasterProxy.html" title=" " alt="" coords="5,232,154,260"/>
 <area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="126,263,234,306,230,309,127,269"/>
 <area shape="rect" id="Node000003" href="$classAxiLiteMaster.html" title=" " alt="" coords="24,157,135,184"/>
@@ -18,6 +20,6 @@
 <area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="431,122,433,157,428,155,429,127"/>
 <area shape="rect" id="Node000008" href="$classi2c__master__bit__ctrl.html" title=" " alt="" coords="358,5,503,33"/>
 <area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="431,46,433,82,428,80,429,51"/>
-<area shape="rect" id="Node000011" href="$classSff8472.html" title=" " alt="" coords="300,459,371,487"/>
-<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="337,425,338,461,333,457,334,429"/>
+<area shape="rect" id="Node000011" href="$classSff8472.html" title=" " alt="" coords="230,459,300,487"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="267,425,267,460,263,457,263,429"/>
 </map>

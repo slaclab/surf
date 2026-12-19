@@ -1,0 +1,9 @@
+<map id="Pac1954ModelWrapper" name="Pac1954ModelWrapper">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,232,176,260"/>
+<area shape="rect" id="Node000002" href="$classPac1954Model.html" title=" " alt="" coords="33,157,148,184"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="92,198,93,233,88,231,89,202"/>
+<area shape="rect" id="Node000003" href="$classI2cRegSlave.html" title=" " alt="" coords="40,81,141,109"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="92,122,93,157,88,156,89,127"/>
+<area shape="rect" id="Node000004" href="$classI2cSlave.html" title=" " alt="" coords="52,5,129,33"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="91,46,93,81,88,80,90,51"/>
+</map>

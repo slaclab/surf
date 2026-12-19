@@ -208,30 +208,12 @@ var sectionId = 'dynsection-0';
 </a>
 </g>
 </g>
-<!-- Node17 -->
-<g id="Node000017" class="node">
-<title>Node17</title>
-<g id="a_Node000017"><a xlink:href="classAxiLiteCrossbarI2cMux.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="650.75,-98.75 523,-98.75 523,-78 650.75,-78 650.75,-98.75"/>
-<text xml:space="preserve" text-anchor="middle" x="586.88" y="-85.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLiteCrossbarI2cMux</text>
-</a>
-</g>
-</g>
-<!-- Node4&#45;&gt;Node17 -->
-<g id="edge16_Node000004_Node000017" class="edge">
-<title>Node4&#45;&gt;Node17</title>
-<g id="a_edge16_Node000004_Node000017"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M470.73,-130.25C484.71,-122.97 501.82,-114.62 517.75,-108.38 526.36,-105 535.77,-101.89 544.77,-99.17"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="469.25,-127.07 462.06,-134.85 472.53,-133.26 469.25,-127.07"/>
-</a>
-</g>
-</g>
 <!-- Node18 -->
 <g id="Node000018" class="node">
 <title>Node18</title>
-<g id="a_Node000018"><a xlink:href="classI2cRegTb.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="617.38,-59.75 556.38,-59.75 556.38,-39 617.38,-39 617.38,-59.75"/>
-<text xml:space="preserve" text-anchor="middle" x="586.88" y="-46.25" font-family="Helvetica,sans-Serif" font-size="10.00">I2cRegTb</text>
+<g id="a_Node000018"><a xlink:href="classAxiLiteCrossbarI2cMux.html" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#bfbfbf" points="650.75,-98.75 523,-98.75 523,-78 650.75,-78 650.75,-98.75"/>
+<text xml:space="preserve" text-anchor="middle" x="586.88" y="-85.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLiteCrossbarI2cMux</text>
 </a>
 </g>
 </g>
@@ -239,17 +221,17 @@ var sectionId = 'dynsection-0';
 <g id="edge17_Node000004_Node000018" class="edge">
 <title>Node4&#45;&gt;Node18</title>
 <g id="a_edge17_Node000004_Node000018"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M455.88,-126.94C469.9,-109.47 492.64,-84.34 517.75,-69.38 529.4,-62.43 543.61,-57.76 556.04,-54.7"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="453.35,-124.5 449.97,-134.54 458.87,-128.8 453.35,-124.5"/>
+<path fill="none" stroke="#63b8ff" d="M470.73,-130.25C484.71,-122.97 501.82,-114.62 517.75,-108.38 526.36,-105 535.77,-101.89 544.77,-99.17"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="469.25,-127.07 462.06,-134.85 472.53,-133.26 469.25,-127.07"/>
 </a>
 </g>
 </g>
 <!-- Node19 -->
 <g id="Node000019" class="node">
 <title>Node19</title>
-<g id="a_Node000019"><a xlink:href="classAxiLitePMbusMasterCore.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="656,-20.75 517.75,-20.75 517.75,0 656,0 656,-20.75"/>
-<text xml:space="preserve" text-anchor="middle" x="586.88" y="-7.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLitePMbusMasterCore</text>
+<g id="a_Node000019"><a xlink:href="classI2cRegTb.html" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#bfbfbf" points="617.38,-59.75 556.38,-59.75 556.38,-39 617.38,-39 617.38,-59.75"/>
+<text xml:space="preserve" text-anchor="middle" x="586.88" y="-46.25" font-family="Helvetica,sans-Serif" font-size="10.00">I2cRegTb</text>
 </a>
 </g>
 </g>
@@ -257,6 +239,24 @@ var sectionId = 'dynsection-0';
 <g id="edge18_Node000004_Node000019" class="edge">
 <title>Node4&#45;&gt;Node19</title>
 <g id="a_edge18_Node000004_Node000019"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M455.88,-126.94C469.9,-109.47 492.64,-84.34 517.75,-69.38 529.4,-62.43 543.61,-57.76 556.04,-54.7"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="453.35,-124.5 449.97,-134.54 458.87,-128.8 453.35,-124.5"/>
+</a>
+</g>
+</g>
+<!-- Node20 -->
+<g id="Node000020" class="node">
+<title>Node20</title>
+<g id="a_Node000020"><a xlink:href="classAxiLitePMbusMasterCore.html" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#bfbfbf" points="656,-20.75 517.75,-20.75 517.75,0 656,0 656,-20.75"/>
+<text xml:space="preserve" text-anchor="middle" x="586.88" y="-7.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLitePMbusMasterCore</text>
+</a>
+</g>
+</g>
+<!-- Node4&#45;&gt;Node20 -->
+<g id="edge19_Node000004_Node000020" class="edge">
+<title>Node4&#45;&gt;Node20</title>
+<g id="a_edge19_Node000004_Node000020"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M449.78,-125.29C461.27,-99.17 484.32,-55.11 517.75,-30.38 522.8,-26.64 528.55,-23.59 534.51,-21.12"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="446.69,-123.61 446.04,-134.19 453.14,-126.33 446.69,-123.61"/>
 </a>
@@ -370,6 +370,24 @@ var sectionId = 'dynsection-0';
 </a>
 </g>
 </g>
+<!-- Node17 -->
+<g id="Node000017" class="node">
+<title>Node17</title>
+<g id="a_Node000017"><a xlink:href="classI2cRegTableTb.html" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#bfbfbf" points="793.12,-59.75 706.62,-59.75 706.62,-39 793.12,-39 793.12,-59.75"/>
+<text xml:space="preserve" text-anchor="middle" x="749.88" y="-46.25" font-family="Helvetica,sans-Serif" font-size="10.00">I2cRegTableTb</text>
+</a>
+</g>
+</g>
+<!-- Node13&#45;&gt;Node17 -->
+<g id="edge16_Node000013_Node000017" class="edge">
+<title>Node13&#45;&gt;Node17</title>
+<g id="a_edge16_Node000013_Node000017"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M646.86,-112.26C650.03,-110.78 653.1,-109.15 656,-107.38 675.85,-95.24 672.48,-82.03 692,-69.38 697.53,-65.79 703.79,-62.75 710.07,-60.22"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="645.8,-108.91 637.91,-115.97 648.48,-115.38 645.8,-108.91"/>
+</a>
+</g>
+</g>
 <!-- Node16 -->
 <g id="Node000016" class="node">
 <title>Node16</title>
@@ -388,19 +406,19 @@ var sectionId = 'dynsection-0';
 </a>
 </g>
 </g>
-<!-- Node20 -->
-<g id="Node000020" class="node">
-<title>Node20</title>
-<g id="a_Node000020"><a xlink:href="classAxiLitePMbusMaster.html" target="_top" xlink:title=" ">
+<!-- Node21 -->
+<g id="Node000021" class="node">
+<title>Node21</title>
+<g id="a_Node000021"><a xlink:href="classAxiLitePMbusMaster.html" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#bfbfbf" points="807.75,-20.75 692,-20.75 692,0 807.75,0 807.75,-20.75"/>
 <text xml:space="preserve" text-anchor="middle" x="749.88" y="-7.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLitePMbusMaster</text>
 </a>
 </g>
 </g>
-<!-- Node19&#45;&gt;Node20 -->
-<g id="edge19_Node000019_Node000020" class="edge">
-<title>Node19&#45;&gt;Node20</title>
-<g id="a_edge19_Node000019_Node000020"><a xlink:title=" ">
+<!-- Node20&#45;&gt;Node21 -->
+<g id="edge20_Node000020_Node000021" class="edge">
+<title>Node20&#45;&gt;Node21</title>
+<g id="a_edge20_Node000020_Node000021"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M667.59,-10.38C675.72,-10.38 683.85,-10.38 691.66,-10.38"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="667.67,-6.88 657.67,-10.38 667.67,-13.88 667.67,-6.88"/>
 </a>

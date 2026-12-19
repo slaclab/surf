@@ -40,10 +40,11 @@ var NAVTREEINDEX =
 "classAxiStreamTapIpIntegrator.html",
 "classDspAddSubTb_1_1testbed.html",
 "classGth7QuadPll.html",
-"classMasterAxiIpIntegrator_1_1mapping.html",
-"classPgp4Gtx7.html",
-"classSaci2ToAxiLiteWrapper_1_1rtl.html",
-"classSspEncoder8b10b_1_1rtl.html"
+"classLmk048Base_1_1mapping.html",
+"classPgp4FecTb.html",
+"classRstSync.html",
+"classSspDecoder8b10b_1_1rtl.html",
+"classsfixedMultAdd_1_1rtl.html"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronization';

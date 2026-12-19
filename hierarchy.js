@@ -1341,6 +1341,9 @@ var hierarchy =
       [ "Heartbeat", "classHeartbeat.html", null ],
       [ "ClkRst", "classClkRst.html", null ],
       [ "HtspCaui4Gty", "classHtspCaui4Gty.html", [
+        [ "AxiLiteCrossbar", "classAxiLiteCrossbar.html", null ],
+        [ "AxiLiteRegs", "classAxiLiteRegs.html", null ],
+        [ "AxiLiteToDrp", "classAxiLiteToDrp.html", null ],
         [ "RstPipeline", "classRstPipeline.html", null ],
         [ "HtspCore", "classHtspCore.html", [
           [ "HtspTx", "classHtspTx.html", [
@@ -1391,6 +1394,12 @@ var hierarchy =
       [ "AxiStreamFlush", "classAxiStreamFlush.html", null ],
       [ "AxiStreamFifoV2", "classAxiStreamFifoV2.html", null ],
       [ "SsiInsertSof", "classSsiInsertSof.html", null ],
+      [ "SlaveAxiLiteIpIntegrator", "classSlaveAxiLiteIpIntegrator.html", null ],
+      [ "AxiI2cRegMasterCore", "classAxiI2cRegMasterCore.html", [
+        [ "AxiLiteMasterProxy", "classAxiLiteMasterProxy.html", null ],
+        [ "I2cRegMasterAxiBridge", "classI2cRegMasterAxiBridge.html", null ],
+        [ "I2cRegMaster", "classI2cRegMaster.html", null ]
+      ] ],
       [ "ClkRst", "classClkRst.html", null ],
       [ "I2cRegMaster", "classI2cRegMaster.html", null ],
       [ "I2cRamSlave", "classI2cRamSlave.html", [
@@ -1485,11 +1494,18 @@ var hierarchy =
       [ "Decoder12b14b", "classDecoder12b14b.html", null ],
       [ "Encoder8b10b", "classEncoder8b10b.html", null ],
       [ "Decoder8b10b", "classDecoder8b10b.html", null ],
+      [ "SlaveAxiLiteIpIntegrator", "classSlaveAxiLiteIpIntegrator.html", null ],
+      [ "LldpEngine", "classLldpEngine.html", [
+        [ "LutRam", "classLutRam.html", null ]
+      ] ],
       [ "AxiSpiMaster", "classAxiSpiMaster.html", null ],
       [ "IoBufWrapper", "classIoBufWrapper.html", null ],
       [ "MasterAxiStreamIpIntegrator", "classMasterAxiStreamIpIntegrator.html", null ],
       [ "Max5443DacCntrl", "classMax5443DacCntrl.html", null ],
       [ "SsiInsertSof", "classSsiInsertSof.html", null ],
+      [ "Pac1954Model", "classPac1954Model.html", [
+        [ "I2cRegSlave", "classI2cRegSlave.html", null ]
+      ] ],
       [ "SlaveAxiLiteIpIntegrator", "classSlaveAxiLiteIpIntegrator.html", null ],
       [ "Pgp2bAxi", "classPgp2bAxi.html", [
         [ "SynchronizerFifo", "classSynchronizerFifo.html", null ],
@@ -2141,6 +2157,8 @@ var hierarchy =
       [ "SsiPrbsRx", "classSsiPrbsRx.html", null ],
       [ "RssiCoreWrapper", "classRssiCoreWrapper.html", null ],
       [ "RssiMonitor", "classRssiMonitor.html", null ],
+      [ "SimpleDualPortRam", "classSimpleDualPortRam.html", null ],
+      [ "RssiChksum", "classRssiChksum.html", null ],
       [ "RssiRxFsm", "classRssiRxFsm.html", null ],
       [ "RssiHeaderReg", "classRssiHeaderReg.html", null ],
       [ "RssiTxFsm", "classRssiTxFsm.html", null ],
@@ -2259,11 +2277,7 @@ var hierarchy =
       ] ],
       [ "SsiPrbsRx", "classSsiPrbsRx.html", null ],
       [ "AxiI2cRegMaster", "classAxiI2cRegMaster.html", [
-        [ "AxiI2cRegMasterCore", "classAxiI2cRegMasterCore.html", [
-          [ "AxiLiteMasterProxy", "classAxiLiteMasterProxy.html", null ],
-          [ "I2cRegMasterAxiBridge", "classI2cRegMasterAxiBridge.html", null ],
-          [ "I2cRegMaster", "classI2cRegMaster.html", null ]
-        ] ],
+        [ "AxiI2cRegMasterCore", "classAxiI2cRegMasterCore.html", null ],
         [ "IoBufWrapper", "classIoBufWrapper.html", null ]
       ] ],
       [ "AxiI2cRegMasterCore", "classAxiI2cRegMasterCore.html", null ],
@@ -2510,6 +2524,9 @@ var hierarchy =
           [ "RstSync", "classRstSync.html", null ]
         ] ],
         [ "TenGigEthReg", "classTenGigEthReg.html", null ]
+      ] ],
+      [ "Tmp451Model", "classTmp451Model.html", [
+        [ "I2cRegSlave", "classI2cRegSlave.html", null ]
       ] ],
       [ "ClkRst", "classClkRst.html", null ],
       [ "UartWrapper", "classUartWrapper.html", [

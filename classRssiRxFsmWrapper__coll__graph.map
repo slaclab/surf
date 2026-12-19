@@ -1,5 +1,15 @@
 <map id="RssiRxFsmWrapper" name="RssiRxFsmWrapper">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,81,154,109"/>
-<area shape="rect" id="Node000002" href="$classRssiRxFsm.html" title=" " alt="" coords="33,5,126,33"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="81,47,82,81,77,80,78,51"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="393,157,541,184"/>
+<area shape="rect" id="Node000002" href="$classSimpleDualPortRam.html" title=" " alt="" coords="240,81,393,109"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="358,113,443,156,438,156,356,118"/>
+<area shape="rect" id="Node000003" href="$classSimpleDualPortRamXpm.html" title=" " alt="" coords="5,5,188,33"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="150,36,279,79,275,82,150,41"/>
+<area shape="rect" id="Node000004" href="$classSimpleDualPortRamAlteraMf.html" title=" " alt="" coords="212,5,421,33"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="318,47,319,82,314,79,315,51"/>
+<area shape="rect" id="Node000005" href="$classSimpleDualPortRamInferred.html" title=" " alt="" coords="444,5,648,33"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="493,37,358,83,357,78,488,39"/>
+<area shape="rect" id="Node000006" href="$classRssiChksum.html" title=" " alt="" coords="416,81,518,109"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="469,123,469,158,465,155,465,126"/>
+<area shape="rect" id="Node000007" href="$classRssiRxFsm.html" title=" " alt="" coords="542,81,635,109"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="556,116,490,159,488,154,551,118"/>
 </map>

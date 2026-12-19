@@ -118,19 +118,19 @@ var sectionId = 'dynsection-0';
 </a>
 </g>
 </g>
-<!-- Node9 -->
-<g id="Node000009" class="node">
-<title>Node9</title>
-<g id="a_Node000009"><a xlink:href="classAxiLiteCrossbarI2cMux.html" target="_top" xlink:title=" ">
+<!-- Node10 -->
+<g id="Node000010" class="node">
+<title>Node10</title>
+<g id="a_Node000010"><a xlink:href="classAxiLiteCrossbarI2cMux.html" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#bfbfbf" points="414.75,-20.75 287,-20.75 287,0 414.75,0 414.75,-20.75"/>
 <text xml:space="preserve" text-anchor="middle" x="350.88" y="-7.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiLiteCrossbarI2cMux</text>
 </a>
 </g>
 </g>
-<!-- Node1&#45;&gt;Node9 -->
-<g id="edge8_Node000001_Node000009" class="edge">
-<title>Node1&#45;&gt;Node9</title>
-<g id="a_edge8_Node000001_Node000009"><a xlink:title=" ">
+<!-- Node1&#45;&gt;Node10 -->
+<g id="edge9_Node000001_Node000010" class="edge">
+<title>Node1&#45;&gt;Node10</title>
+<g id="a_edge9_Node000001_Node000010"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M209.31,-52.95C226.25,-45.46 247.33,-36.74 266.75,-30.38 277.19,-26.96 288.54,-23.84 299.4,-21.14"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="207.9,-49.74 200.21,-57.03 210.77,-56.13 207.9,-49.74"/>
 </a>
@@ -158,8 +158,8 @@ var sectionId = 'dynsection-0';
 <g id="Node000006" class="node">
 <title>Node6</title>
 <g id="a_Node000006"><a xlink:href="classSff8472Core.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="557.88,-78.75 482.62,-78.75 482.62,-58 557.88,-58 557.88,-78.75"/>
-<text xml:space="preserve" text-anchor="middle" x="520.25" y="-65.25" font-family="Helvetica,sans-Serif" font-size="10.00">Sff8472Core</text>
+<polygon fill="white" stroke="#bfbfbf" points="557.88,-98.75 482.62,-98.75 482.62,-78 557.88,-78 557.88,-98.75"/>
+<text xml:space="preserve" text-anchor="middle" x="520.25" y="-85.25" font-family="Helvetica,sans-Serif" font-size="10.00">Sff8472Core</text>
 </a>
 </g>
 </g>
@@ -167,8 +167,8 @@ var sectionId = 'dynsection-0';
 <g id="edge5_Node000005_Node000006" class="edge">
 <title>Node5&#45;&gt;Node6</title>
 <g id="a_edge5_Node000005_Node000006"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M423.08,-57.46C443.58,-59.78 465.09,-62.23 482.57,-64.21"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="423.66,-54 413.33,-56.35 422.87,-60.96 423.66,-54"/>
+<path fill="none" stroke="#63b8ff" d="M409.64,-62.83C433.66,-68.43 460.85,-74.77 482.14,-79.73"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="410.51,-59.44 399.97,-60.58 408.92,-66.26 410.51,-59.44"/>
 </a>
 </g>
 </g>
@@ -176,8 +176,8 @@ var sectionId = 'dynsection-0';
 <g id="Node000007" class="node">
 <title>Node7</title>
 <g id="a_Node000007"><a xlink:href="classAxiI2cRegMaster.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="569.5,-39.75 471,-39.75 471,-19 569.5,-19 569.5,-39.75"/>
-<text xml:space="preserve" text-anchor="middle" x="520.25" y="-26.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiI2cRegMaster</text>
+<polygon fill="white" stroke="#bfbfbf" points="569.5,-59.75 471,-59.75 471,-39 569.5,-39 569.5,-59.75"/>
+<text xml:space="preserve" text-anchor="middle" x="520.25" y="-46.25" font-family="Helvetica,sans-Serif" font-size="10.00">AxiI2cRegMaster</text>
 </a>
 </g>
 </g>
@@ -185,8 +185,26 @@ var sectionId = 'dynsection-0';
 <g id="edge6_Node000005_Node000007" class="edge">
 <title>Node5&#45;&gt;Node7</title>
 <g id="a_edge6_Node000005_Node000007"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M422.86,-40.89C438.99,-38.97 455.76,-36.96 470.71,-35.18"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="422.85,-37.37 413.33,-42.03 423.68,-44.32 422.85,-37.37"/>
+<path fill="none" stroke="#63b8ff" d="M423.33,-49.38C439.31,-49.38 455.91,-49.38 470.71,-49.38"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="423.34,-45.88 413.34,-49.38 423.34,-52.88 423.34,-45.88"/>
+</a>
+</g>
+</g>
+<!-- Node9 -->
+<g id="Node000009" class="node">
+<title>Node9</title>
+<g id="a_Node000009"><a xlink:href="classI2cRegTableTb.html" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#bfbfbf" points="563.5,-20.75 477,-20.75 477,0 563.5,0 563.5,-20.75"/>
+<text xml:space="preserve" text-anchor="middle" x="520.25" y="-7.25" font-family="Helvetica,sans-Serif" font-size="10.00">I2cRegTableTb</text>
+</a>
+</g>
+</g>
+<!-- Node5&#45;&gt;Node9 -->
+<g id="edge8_Node000005_Node000009" class="edge">
+<title>Node5&#45;&gt;Node9</title>
+<g id="a_edge8_Node000005_Node000009"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M409.71,-35.9C431.68,-30.78 456.28,-25.05 476.6,-20.31"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="408.92,-32.49 399.97,-38.17 410.51,-39.31 408.92,-32.49"/>
 </a>
 </g>
 </g>
@@ -194,8 +212,8 @@ var sectionId = 'dynsection-0';
 <g id="Node000008" class="node">
 <title>Node8</title>
 <g id="a_Node000008"><a xlink:href="classSff8472.html" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#bfbfbf" points="658.25,-39.75 605.5,-39.75 605.5,-19 658.25,-19 658.25,-39.75"/>
-<text xml:space="preserve" text-anchor="middle" x="631.88" y="-26.25" font-family="Helvetica,sans-Serif" font-size="10.00">Sff8472</text>
+<polygon fill="white" stroke="#bfbfbf" points="658.25,-59.75 605.5,-59.75 605.5,-39 658.25,-39 658.25,-59.75"/>
+<text xml:space="preserve" text-anchor="middle" x="631.88" y="-46.25" font-family="Helvetica,sans-Serif" font-size="10.00">Sff8472</text>
 </a>
 </g>
 </g>
@@ -203,8 +221,8 @@ var sectionId = 'dynsection-0';
 <g id="edge7_Node000007_Node000008" class="edge">
 <title>Node7&#45;&gt;Node8</title>
 <g id="a_edge7_Node000007_Node000008"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M581.38,-29.38C589.73,-29.38 597.91,-29.38 605.14,-29.38"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="581.49,-25.88 571.49,-29.38 581.49,-32.88 581.49,-25.88"/>
+<path fill="none" stroke="#63b8ff" d="M581.38,-49.38C589.73,-49.38 597.91,-49.38 605.14,-49.38"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="581.49,-45.88 571.49,-49.38 581.49,-52.88 581.49,-45.88"/>
 </a>
 </g>
 </g>

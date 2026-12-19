@@ -1,9 +1,17 @@
 <map id="I2cRegSlave" name="I2cRegSlave">
-<area shape="rect" id="Node000001" title=" " alt="" coords="8,81,109,109"/>
-<area shape="rect" id="Node000003" href="$classI2cRamSlave.html" title=" " alt="" coords="5,157,112,184"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="59,122,61,157,56,156,58,127"/>
-<area shape="rect" id="Node000002" href="$classI2cSlave.html" title=" " alt="" coords="20,5,97,33"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="59,46,61,81,56,80,58,51"/>
-<area shape="rect" id="Node000004" href="$classI2cRegTb.html" title=" " alt="" coords="18,232,99,260"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="60,198,61,233,56,231,57,202"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="233,81,334,109"/>
+<area shape="rect" id="Node000003" href="$classPac1954Model.html" title=" " alt="" coords="61,157,176,184"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="238,117,149,159,147,154,242,114"/>
+<area shape="rect" id="Node000005" href="$classTmp451Model.html" title=" " alt="" coords="227,157,341,184"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="285,122,286,158,282,155,282,127"/>
+<area shape="rect" id="Node000007" href="$classI2cRamSlave.html" title=" " alt="" coords="372,157,478,184"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="323,113,403,156,397,156,322,119"/>
+<area shape="rect" id="Node000002" href="$classI2cSlave.html" title=" " alt="" coords="246,5,322,33"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="285,47,286,82,281,79,282,51"/>
+<area shape="rect" id="Node000004" href="$classPac1954ModelWrapper.html" title=" " alt="" coords="5,232,176,260"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="110,198,98,233,93,230,106,200"/>
+<area shape="rect" id="Node000006" href="$classTmp451ModelWrapper.html" title=" " alt="" coords="199,232,368,260"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="286,198,286,233,282,230,282,202"/>
+<area shape="rect" id="Node000008" href="$classI2cRegTb.html" title=" " alt="" coords="392,232,474,260"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="430,198,434,233,430,230,426,202"/>
 </map>
