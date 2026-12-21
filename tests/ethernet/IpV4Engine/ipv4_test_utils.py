@@ -316,7 +316,10 @@ def igmp_group_mac(group_ip: str) -> int:
     # IPv4 multicast maps onto the Ethernet 01:00:5E prefix with the top bit
     # of the group address dropped.
     group_ip_bytes = ipv4_to_bytes(group_ip)
-    return int.from_bytes(b"\x01\x00\x5E" + group_ip_bytes[1:], byteorder="big")
+    return int.from_bytes(
+        b"\x01\x00\x5E" + bytes([group_ip_bytes[1] & 0x7F]) + group_ip_bytes[2:],
+        byteorder="big",
+    )
 
 
 def build_ipv4_udp_payload(
