@@ -14,7 +14,9 @@
 # - Stimulus: Inject pseudo-UDP frames targeted at the server port, the client
 #   port, and the DHCP socket tuple.
 # - Checks: Each frame must emerge on the correct output with the UDP header
-#   stripped, and the server/client sideband metadata must latch the sender.
+#   stripped, the server sideband metadata must latch the sender, and the
+#   client detection strobe must report the sender IP (not the UDP length and
+#   checksum word that follows it in the pseudo-header).
 # - Timing: The sink-side assertions wait on real ready/valid handshakes so
 #   the test observes the RX state machine rather than sampling combinationally.
 
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import cocotb
 import pytest
+from cocotb.triggers import RisingEdge
 
 from tests.common.regression_utils import run_surf_vhdl_test
 from tests.ethernet.EthMacCore.ethmac_test_utils import (
@@ -87,9 +90,19 @@ async def udp_engine_rx_routes_server_payload_and_debug_test(dut):
     assert int(dut.serverRemoteMac.value) == LEGACY_MAC_CFGS[1]
 
 
+async def capture_client_detection(dut, clk, samples: list[int]) -> None:
+    """Lifetime agent: record clientRemoteDetIp on each clientRemoteDetValid strobe until cancelled."""
+    while True:
+        await RisingEdge(clk)
+        if int(dut.clientRemoteDetValid.value) == 1:
+            samples.append(int(dut.clientRemoteDetIp.value))
+
+
 @cocotb.test()
 async def udp_engine_rx_routes_client_payload_and_detection_test(dut):
     bench = await setup_udp_rx_bench(dut)
+    detections: list[int] = []
+    detect_task = cocotb.start_soon(capture_client_detection(dut, bench.clk, detections))
 
     # The client route uses the same on-wire format but a different local port,
     # so this packet should emerge on the client-side output instead.
@@ -113,8 +126,12 @@ async def udp_engine_rx_routes_client_payload_and_detection_test(dut):
         timeout_cycles=64,
     )
     await client_send
+    detect_task.cancel()
 
     assert payload_from_beats(client_observed) == client_payload
+    # UdpEngineArp and ArpIpTable compare this against the configured client
+    # remote IP to refresh their keep-alive timers, so it must be the sender IP.
+    assert detections == [ipv4_config_word(LEGACY_IPS[1])]
 
 
 @cocotb.test()
