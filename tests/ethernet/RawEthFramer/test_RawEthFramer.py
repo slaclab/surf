@@ -18,7 +18,9 @@
 # - Checks: TX must prepend the raw-Ethernet header and route by `tDest`, RX
 #   must strip that header back to the app payload and recover `tDest`/`BCF`,
 #   missing LUT entries must drop traffic, and malformed or mismatched receive
-#   packets must be discarded without wedging the datapath.
+#   packets must be discarded without wedging the datapath. Unicast receive
+#   alternating between two `tDest` values with different LUT MACs, across a
+#   sweep of idle gaps, must deliver every frame (no stale LUT lookup result).
 # - Timing: The bench waits on stream handshakes and frame completion instead of
 #   fixed delays because both TX and RX include LUT-lookup sequencing.
 
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import cocotb
 import pytest
+from cocotb.triggers import ClockCycles
 
 from tests.common.regression_utils import run_surf_vhdl_test
 from tests.ethernet.EthMacCore.ethmac_test_utils import (
@@ -37,6 +40,7 @@ from tests.ethernet.EthMacCore.ethmac_test_utils import (
     send_contiguous_frame,
 )
 from tests.ethernet.RawEthFramer.raw_eth_test_utils import (
+    ALT_REMOTE_MAC_CFG,
     ALT_REMOTE_MAC_WIRE,
     LOCAL_MAC_WIRE,
     RAWETH_BEAT_BYTES,
@@ -220,6 +224,48 @@ async def raw_eth_rx_unicast_and_broadcast_test(dut):
     assert payload_from_raw_beats(broadcast_observed) == broadcast_payload
     assert broadcast_observed[0].dest == 0xFF
     assert broadcast_observed[0].bcf == 1
+
+
+@cocotb.test()
+async def raw_eth_rx_alternating_dest_test(dut):
+    bench = await setup_raw_eth_wrapper_bench(dut)
+
+    # Two destinations whose LUT entries hold different remote MACs. A lookup
+    # result left over from the previous frame's tDest would check the source
+    # MAC against the wrong entry and drop the frame.
+    remotes = [(0x01, REMOTE_MAC_CFG, REMOTE_MAC_WIRE), (0x02, ALT_REMOTE_MAC_CFG, ALT_REMOTE_MAC_WIRE)]
+    for dest, mac_cfg, _ in remotes:
+        await program_remote_mac(bench.axil, dest=dest, mac_cfg=mac_cfg)
+
+    # Sweep the idle gap so the frame start lands on every lookup phase.
+    for index in range(16):
+        dest, _, src_mac = remotes[index % 2]
+        payload = f"rx-alt-{index:02d}".encode()
+        frame = build_raw_eth_wire_frame(
+            dst_mac=LOCAL_MAC_WIRE,
+            src_mac=src_mac,
+            dest=dest,
+            bcf=0,
+            payload=payload,
+            min_byte_count=16 + len(payload),
+        )
+        await ClockCycles(bench.clk, index // 2)
+        send = cocotb.start_soon(
+            send_contiguous_frame(
+                bench.mac_source,
+                frame_beats_from_bytes(frame, beat_bytes=RAWETH_BEAT_BYTES),
+                clk=bench.clk,
+            )
+        )
+        observed = await recv_frame(
+            bench.app_sink,
+            clk=bench.clk,
+            ready_signal=dut.mAppTReady,
+            timeout_cycles=128,
+        )
+        await send
+        assert payload_from_raw_beats(observed) == payload, f"frame {index} (tDest {dest})"
+        assert observed[0].dest == dest
 
 
 @cocotb.test()

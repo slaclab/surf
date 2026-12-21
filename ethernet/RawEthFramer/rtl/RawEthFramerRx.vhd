@@ -160,8 +160,9 @@ begin
          ----------------------------------------------------------------------
          when TDEST_S =>
             if (ack = '1') or (r.bcf = '1') then
-               -- Reset the flag
+               -- Reset the flags
                v.sof := '1';
+               v.req := '0';
                -- Update EOF flag
                if r.minByteCnt = 0 then
                   -- Reset the flag
