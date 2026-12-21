@@ -116,11 +116,14 @@ begin
          TPD_G => TPD_G)
       port map (
          -- Clock and Reset
-         semClk => semClk,
-         semRst => semRst,
+         semClk         => semClk,
+         semRst         => semRst,
+         -- IPROG Interface
+         fpgaReload     => fpgaReload,
+         fpgaReloadAddr => fpgaReloadAddr,
          -- SEM Interface
-         semIb  => semIb,
-         semOb  => semOb);
+         semIb          => semIb,
+         semOb          => semOb);
 
    ------------------------
    -- Sync the Module index

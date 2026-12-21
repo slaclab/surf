@@ -145,6 +145,8 @@ begin
          icapRnw    => iprogIcapRnw,
          icapI      => iprogIcapI);
 
+   iprogIcapGrant <= semIb.iprogIcapGrant;
+
    icap_rdwrb <= iprogIcapRnw when (iprogIcapGrant = '1') else sem_icap_rdwrb;
    icap_csib  <= iprogIcapCsl when (iprogIcapGrant = '1') else sem_icap_csib;
    icap_i     <= iprogIcapI   when (iprogIcapGrant = '1') else sem_icap_i;
