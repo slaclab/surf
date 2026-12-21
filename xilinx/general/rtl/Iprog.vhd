@@ -75,6 +75,12 @@ begin
       report "RST_ASYNC_G = false not supported" severity failure;
 
    GEN_7SERIES : if (XIL_DEVICE_G = "7SERIES") generate
+      signal rst7Series : sl;
+   begin
+
+      -- Iprog7Series expects an active-high reset
+      rst7Series <= rst when (RST_POLARITY_G = '1') else not(rst);
+
       Iprog7Series_Inst : Iprog7Series
          generic map (
             TPD_G          => TPD_G,
@@ -82,7 +88,7 @@ begin
             BUFR_CLK_DIV_G => str(BUFR_CLK_DIV_G, 10))
          port map (
             clk         => clk,
-            rst         => rst,
+            rst         => rst7Series,
             slowClk     => slowClk,
             start       => start,
             bootAddress => bootAddress);
