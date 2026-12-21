@@ -94,8 +94,8 @@ begin
    end generate GEN_1_CHAN;
 
    GEN_N_CHAN : if ILEAVE_CHAN_G > 1 generate
-      signal slvDelayIn  : slv(din'length - 1 downto 0);
-      signal slvDelayOut : slv(din'length - 1 downto 0);
+      signal slvDelayIn  : slv(dout'length - 1 downto 0);
+      signal slvDelayOut : slv(dout'length - 1 downto 0);
    begin
 
       slvDelayIn <= to_slv(r.sum);
@@ -106,7 +106,7 @@ begin
             TPD_G        => TPD_G,
             XIL_DEVICE_G => XIL_DEVICE_G,
             DELAY_G      => ILEAVE_CHAN_G-1,
-            WIDTH_G      => din'length)
+            WIDTH_G      => dout'length)
          port map (
             clk  => clk,
             din  => slvDelayIn,
