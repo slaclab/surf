@@ -9,12 +9,15 @@
 ##############################################################################
 
 # Test methodology:
-# - Sweep: Keep one narrow AXI-Lite-only wrapper around the integrated v1 DMA
-#   FIFO so the first pass validates its software-visible control surface.
+# - Sweep: One IP-integrator wrapper around the integrated v1 DMA FIFO with
+#   MAX_FRAME_WIDTH_G = 12 (4 KiB frame slots, the minimum), backed by a cocotb AXI RAM.
 # - Stimulus: Read the fixed configuration words, then program `online` and the
-#   software cache field through AXI-Lite.
+#   software cache field through AXI-Lite. A second case streams frames just
+#   below, exactly at, and well below the 4 KiB maximum frame size.
 # - Checks: The configuration fields must match the wrapper constants and the
-#   writable control fields must retain the new values.
+#   writable control fields must retain the new values. Every frame must come
+#   back byte-for-byte with tLast and no EOFE, including the frame that exactly
+#   fills its slot, whose size needs MAX_FRAME_WIDTH_G+1 bits.
 # - Timing: The bench leaves several cycles after each write so the DUT's
 #   internal register path, not zero-delay sampling, determines visibility.
 
@@ -23,10 +26,22 @@ import pytest
 from cocotb.clock import Clock
 
 from tests.common.regression_utils import sample_after_tpd
-from cocotbext.axi import AxiLiteBus, AxiLiteMaster
+from cocotbext.axi import (
+    AxiBus,
+    AxiLiteBus,
+    AxiLiteMaster,
+    AxiRam,
+    AxiStreamBus,
+    AxiStreamFrame,
+    AxiStreamSink,
+    AxiStreamSource,
+)
 
 from tests.axi.utils import axil_read_u32, axil_write_u32
 from tests.common.regression_utils import run_surf_vhdl_test
+
+# Frame slot size baked into AxiStreamDmaFifoIpIntegrator (MAX_FRAME_WIDTH_G=12).
+MAX_FRAME_BYTES = 4096
 
 
 class TB:
@@ -36,6 +51,11 @@ class TB:
 
         cocotb.start_soon(Clock(dut.axiClk, 5.0, unit="ns").start())
         dut.axiRst.setimmediatevalue(1)
+
+        # Source drives sAxis, sink captures mAxis, AxiRam backs the M_AXI buffer.
+        self.source = AxiStreamSource(AxiStreamBus.from_prefix(dut, "S_AXIS"), dut.axiClk, dut.axiRst)
+        self.sink = AxiStreamSink(AxiStreamBus.from_prefix(dut, "M_AXIS"), dut.axiClk, dut.axiRst)
+        self.ram = AxiRam(AxiBus.from_prefix(dut, "M_AXI"), dut.axiClk, dut.axiRst, size=2**22)
 
     async def cycle(self, count=1):
         for _ in range(count):
@@ -75,7 +95,21 @@ async def fifo_register_surface_test(dut):
     assert ((await tb.read_reg(0x00)) >> 16) & 0xF == 0xA
 
 
-@pytest.mark.parametrize("parameters", [pytest.param({}, id="fifo_control_surface")])
+@cocotb.test(timeout_time=2, timeout_unit="ms")
+async def fifo_max_frame_size_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    for size in (MAX_FRAME_BYTES - 4, MAX_FRAME_BYTES, 100):
+        payload = bytes(((size + i) & 0xFF) for i in range(size))
+        await tb.source.send(AxiStreamFrame(payload, tdest=0, tid=0))
+        rx = await tb.sink.recv()
+        assert bytes(rx.tdata) == payload, f"{size}-byte frame came back as {len(rx.tdata)} bytes"
+        # TUSER_FIRST_LAST: EOFE is bit 0 of the last beat's tUser
+        assert (rx.tuser[-1] & 0x1) == 0, f"{size}-byte frame came back with EOFE"
+
+
+@pytest.mark.parametrize("parameters", [pytest.param({}, id="default")])
 def test_AxiStreamDmaFifo(parameters):
     run_surf_vhdl_test(
         test_file=__file__,
@@ -84,6 +118,7 @@ def test_AxiStreamDmaFifo(parameters):
         extra_env=parameters,
         extra_vhdl_sources={
             "surf": [
+                "axi/axi4/ip_integrator/MasterAxiIpIntegrator.vhd",
                 "axi/dma/ip_integrator/AxiStreamDmaFifoIpIntegrator.vhd",
             ],
         },

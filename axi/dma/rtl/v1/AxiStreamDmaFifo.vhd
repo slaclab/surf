@@ -74,14 +74,14 @@ architecture rtl of AxiStreamDmaFifo is
    constant ADDR_WIDTH_C   : positive := ite((BIT_DIFF_C <= 10), BIT_DIFF_C, 10);
    constant CASCADE_SIZE_C : positive := ite((BIT_DIFF_C <= 10), 1, 2**(BIT_DIFF_C-10));
 
-   constant LOCAL_AXI_READ_DMA_READ_REQ_SIZE_C : integer := MAX_FRAME_WIDTH_G+(2*AXIS_CONFIG_G.TUSER_BITS_C)+AXIS_CONFIG_G.TDEST_BITS_C+AXIS_CONFIG_G.TID_BITS_C;
+   constant LOCAL_AXI_READ_DMA_READ_REQ_SIZE_C : integer := (MAX_FRAME_WIDTH_G+1)+(2*AXIS_CONFIG_G.TUSER_BITS_C)+AXIS_CONFIG_G.TDEST_BITS_C+AXIS_CONFIG_G.TID_BITS_C;
 
    -- Using a local version (instead of AxiDmaPkg generalized functions) that's better logic optimized for this module
    function localToSlv (r : AxiReadDmaReqType) return slv is
       variable retValue : slv(LOCAL_AXI_READ_DMA_READ_REQ_SIZE_C-1 downto 0) := (others => '0');
       variable i        : integer                                            := 0;
    begin
-      assignSlv(i, retValue, r.size(MAX_FRAME_WIDTH_G-1 downto 0));
+      assignSlv(i, retValue, r.size(MAX_FRAME_WIDTH_G downto 0));
 
       -- Check for none-zero TDEST bits
       if (AXIS_CONFIG_G.TUSER_BITS_C /= 0) then
@@ -107,7 +107,7 @@ architecture rtl of AxiStreamDmaFifo is
       variable i    : integer           := 0;
    begin
       desc.request := valid;
-      assignRecord(i, din, desc.size(MAX_FRAME_WIDTH_G-1 downto 0));
+      assignRecord(i, din, desc.size(MAX_FRAME_WIDTH_G downto 0));
 
       -- Check for none-zero TDEST bits
       if (AXIS_CONFIG_G.TUSER_BITS_C /= 0) then
