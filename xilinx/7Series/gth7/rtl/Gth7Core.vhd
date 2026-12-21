@@ -416,7 +416,6 @@ begin
    -- Mux proper PLL RefClkLost signal on rxPllRefClkLost
    rxPllRefClkLost <= cPllRefClkLost when (RX_PLL_G = "CPLL") else qPllRefClkLostIn when (RX_PLL_G = "QPLL") else '0';
 
-   rxAlignReset   <= '0';               -- Unused?!?
    rxUserResetInt <= rxUserResetIn or rxAlignReset;
    rxRstTxUserRdy <= txUserRdyInt when RX_USRCLK_SRC_G = "TXOUTCLK" else '1';
 
@@ -546,7 +545,8 @@ begin
             DLYSRESET            => rxDlySReset,           -- To gt
             DLYSRESETDONE        => rxDlySResetDone,       -- From gt
             RECCLKSTABLE         => rxRecClkStable);
-      rxSlide <= rxSlideIn;             -- User controlled rxSlide
+      rxSlide      <= rxSlideIn;        -- User controlled rxSlide
+      rxAlignReset <= '0';
    end generate;
 
    RX_FIX_LAT_ALIGN_GEN : if (RX_BUF_EN_G = false and RX_ALIGN_MODE_G = "FIXED_LAT") generate
@@ -573,6 +573,7 @@ begin
       rxPhaseAlignmentDone <= '1';
       rxSlide              <= rxSlideIn;
       rxDlySReset          <= '0';
+      rxAlignReset         <= '0';
    end generate;
 
    --------------------------------------------------------------------------------------------------
