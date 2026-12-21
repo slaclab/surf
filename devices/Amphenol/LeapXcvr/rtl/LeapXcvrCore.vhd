@@ -325,7 +325,7 @@ begin
       end case;
 
       -- Outputs
-      rstL           <= not(r.reset) or not(axilRst);
+      rstL           <= not(r.reset or axilRst);
       axilReadSlave  <= r.axilReadSlave;
       axilWriteSlave <= r.axilWriteSlave;
 
