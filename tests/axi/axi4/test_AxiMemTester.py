@@ -16,12 +16,17 @@
 #   AXI RAM model through its write/read phases, and observe the status bus.
 # - Checks: `memReady` must assert, `memError` must remain low, and the AXI-Lite
 #   status registers must report done without any response or data mismatch.
+# - Error path: A second case corrupts only the last beat of every read burst
+#   in the RAM model once the read phase starts. `memError` must assert,
+#   `memReady` must stay low, and the Failed and RdErrData registers must be
+#   set, so a data mismatch on the `rlast` beat cannot be reported as a pass.
 # - Timing: The bench waits on the DUT's exported ready/error flags instead of
 #   assuming a fixed completion latency for the memory sweep.
 
 import cocotb
 import pytest
 from cocotb.clock import Clock
+from cocotb.triggers import RisingEdge
 
 from tests.common.regression_utils import sample_after_tpd
 from cocotbext.axi import AxiBus, AxiLiteBus, AxiLiteMaster, AxiRam, AxiResp
@@ -84,6 +89,34 @@ class TB:
             await self.cycle(1)
         raise AssertionError("Timed out waiting for AxiMemTester to assert memReady")
 
+    async def wait_done(self, timeout_cycles: int = 8000):
+        # Same start handshake as wait_ready(), but return on either outcome so
+        # the error path can be checked.
+        self.dut.start.value = 1
+        for _ in range(timeout_cycles):
+            if int(self.dut.memReady.value) or int(self.dut.memError.value):
+                self.dut.start.value = 0
+                await self.cycle(2)
+                return
+            await self.cycle(1)
+        raise AssertionError("Timed out waiting for AxiMemTester to finish")
+
+    async def corrupt_last_read_beat(self):
+        """Lifetime agent: invert the last beat of each read burst until cancelled.
+
+        The tester writes the whole window before it issues any read, so the
+        RAM can be corrupted at each AR handshake without disturbing the
+        write phase.
+        """
+        data_bytes = len(self.dut.M_AXI_RDATA) // 8
+        while True:
+            await RisingEdge(self.dut.axiClk)
+            if int(self.dut.M_AXI_ARVALID.value) and int(self.dut.M_AXI_ARREADY.value):
+                address = int(self.dut.M_AXI_ARADDR.value)
+                last = address + int(self.dut.M_AXI_ARLEN.value) * data_bytes
+                word = self.ram.read(last, data_bytes)
+                self.ram.write(last, bytes(b ^ 0xFF for b in word))
+
 
 @cocotb.test()
 async def single_window_memory_sweep_test(dut):
@@ -105,6 +138,27 @@ async def single_window_memory_sweep_test(dut):
     assert error == 0
     assert config == 32
     assert error_flags == 0
+
+
+@cocotb.test()
+async def last_beat_data_mismatch_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+    tb.start_agents()
+    corrupt_task = cocotb.start_soon(tb.corrupt_last_read_beat())
+
+    await tb.wait_done()
+    corrupt_task.cancel()
+
+    status = await tb.read_reg(0x100)
+    error = await tb.read_reg(0x104)
+    error_flags = await tb.read_reg(0x12C)
+
+    assert int(dut.memError.value) == 1
+    assert int(dut.memReady.value) == 0
+    assert (status & 0x1) == 0
+    assert error == 1
+    assert ((error_flags >> 2) & 0x1) == 1
 
 
 @pytest.mark.parametrize("parameters", [pytest.param({}, id="default_address_window")])

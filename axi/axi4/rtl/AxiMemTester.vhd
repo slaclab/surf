@@ -291,8 +291,8 @@ begin
                end if;
                -- Generate next random word
                v.randomData := lfsrShift(r.randomData, PRBS_TAPS_C);
-               -- Check for last transfer
-               if axiReadSlave.rlast = '1' then
+               -- Check for last transfer (unless a data mismatch was just flagged)
+               if (axiReadSlave.rlast = '1') and (v.state /= ERROR_S) then
                   if axiReadSlave.rresp = "00" then
                      -- Check for max. address
                      if r.address = STOP_ADDR_C then
