@@ -12,14 +12,18 @@
 # - Sweep: Keep one single-lane `Pgp2fcRxPhy` wrapper instance.
 # - Stimulus: Hold the PHY ready, prove malformed idles do not link, then drive
 #   valid training, one good FC frame, one good cell sequence, and one errored
-#   lane beat.
+#   lane beat. A second test holds a continuous decode error while waiting for
+#   training.
 # - Checks: The DUT must acquire link only from valid training, report the
 #   remote sideband fields, decode the FC payload, emit cell SOF/EOF markers,
-#   and pulse `pgpRxLinkError` on a post-link decode/disparity error.
+#   and pulse `pgpRxLinkError` on a post-link decode/disparity error. With
+#   decode errors on every beat, the training-wait terminal count must still
+#   return the PHY to reset and re-assert `phyRxInit`.
 # - Timing: Every check uses bounded waits so the bench stays stable across the
 #   internal two-stage receive pipeline and FC CRC path.
 
 import cocotb
+from cocotb.triggers import RisingEdge, with_timeout
 
 from tests.protocols.pgp.pgp2_test_utils import (
     K_EOF,
@@ -88,6 +92,21 @@ async def pgp2fc_rx_phy_test(dut):
     # Once linked, a PHY decode/disparity error must raise a link-error pulse.
     await drive_rx_word(tb, data=0x0000, data_k=0b00, dec_err=0b01)
     await wait_for_signal(tb, "pgpRxLinkError", value=1, cycles=8)
+
+
+@cocotb.test()
+async def pgp2fc_rx_phy_wait_timeout_test(dut):
+    tb = PgpModuleTB(dut)
+    dut.phyRxReady.value = 1
+    await drive_rx_word(tb, data=0x0000, data_k=0b00, dec_err=0b01)
+    await tb.reset()
+
+    # Leave the 256-cycle reset state so the FSM is waiting for training.
+    await wait_for_signal(tb, "phyRxInit", value=0, cycles=512)
+
+    # The PHY stays ready but every beat carries a decode error.  The 2^20
+    # cycle training-wait terminal count must still re-initialize the PHY.
+    await with_timeout(RisingEdge(dut.phyRxInit), (2**20 + 1024) * 5, "ns")
 
 
 def test_Pgp2fcRxPhy():
