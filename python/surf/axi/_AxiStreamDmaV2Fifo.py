@@ -45,7 +45,7 @@ class AxiStreamDmaV2Fifo(pr.Device):
             description = 'Generic: AXI burst type used in firmware build',
             offset      = 0x0C,
             bitSize     = 2,
-            bitOffset   = 4,
+            bitOffset   = 8,
             mode        ='RO',
             hidden      = True,
         ))
@@ -164,7 +164,7 @@ class AxiStreamDmaV2Fifo(pr.Device):
             name        ='BURST_BYTES_G',
             description = 'Generic: number of bytes per AXI burst transaction',
             offset      = 0x18,
-            bitSize     = 8,
+            bitSize     = 16,
             bitOffset   = 16,
             mode        ='RO',
             disp        = '{:d}',
