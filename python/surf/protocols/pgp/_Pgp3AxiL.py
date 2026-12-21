@@ -346,7 +346,7 @@ class Pgp3AxiL(pr.Device):
             mode         = 'RO',
             offset       = 0x130,
             bitOffset    = 0,
-            bitSize      = 4,
+            bitSize      = errorCountBits,
             pollInterval = 1,
         ))
 
@@ -386,7 +386,7 @@ class Pgp3AxiL(pr.Device):
             name         = "TxPhyActive",
             offset       = 0x84,
             bitSize      = 1,
-            bitOffset    = 1,
+            bitOffset    = 0,
             mode         = 'RO',
             base         = pr.Bool,
             description  = "TX Phy is Ready",
@@ -397,7 +397,7 @@ class Pgp3AxiL(pr.Device):
             name         = 'TxLinkReady',
             description  = "TX link ready status",
             offset       = 0x84,
-            bitOffset    = 0,
+            bitOffset    = 1,
             bitSize      = 1,
             mode         = 'RO',
             base         = pr.Bool,
