@@ -327,6 +327,7 @@ jobs:
               tests/devices/test_Pac1954Tmp451.py \
               tests/axi/axi_lite/test_AxiLiteMasterProxyRogue.py \
               tests/axi/axi_lite/test_AxiLiteRingBufferRogue.py \
+              tests/protocols/jesd204b/test_JesdTxRogue.py \
               tests/devices/transceivers/test_QsfpRogue.py \
               tests/ethernet/LldpEngine/test_LldpEngineRogue.py \
               tests/xilinx/eyescan \
