@@ -27,7 +27,8 @@ entity IpV4EngineDeMux is
    generic (
       TPD_G          : time    := 1 ns;
       RST_POLARITY_G : sl      := '1';  -- '1' for active HIGH reset, '0' for active LOW reset
-      RST_ASYNC_G    : boolean := false);
+      RST_ASYNC_G    : boolean := false;
+      IGMP_G         : boolean := false);  -- Accept IPv4 multicast MAC addresses
    port (
       -- Local Configurations
       localMac     : in  slv(47 downto 0);  --  big-Endian configuration
@@ -103,8 +104,9 @@ begin
                end if;
             -- Check for a valid IPV4 EtherType and (IPVersion + Header length)
             elsif (obMacMaster.tData(111 downto 96) = IPV4_TYPE_C) and (obMacMaster.tData(119 downto 112) = x"45") then
-               -- Check the destination MAC address
-               if(obMacMaster.tData(47 downto 0) = BROADCAST_MAC_C) or (obMacMaster.tData(47 downto 0) = localMac) then
+               -- Check the destination MAC address (multicast group bit only when IGMP is enabled)
+               if(obMacMaster.tData(47 downto 0) = BROADCAST_MAC_C) or (obMacMaster.tData(47 downto 0) = localMac) or
+                  (IGMP_G and (obMacMaster.tData(0) = '1')) then
                   v.ipv4Sel      := '1';
                   v.ibIpv4Master := obMacMaster;
                end if;

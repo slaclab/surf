@@ -10,11 +10,13 @@
 
 # Test methodology:
 # - Sweep: Drive the de-mux through ARP forwarding, IPv4 forwarding, accepted
-#   broadcast handling, and two drop paths for foreign and malformed traffic.
+#   broadcast handling, IPv4 multicast handling, and two drop paths for
+#   foreign and malformed traffic, with IGMP_G both disabled and enabled.
 # - Stimulus: Feed the de-mux with full Ethernet frames that exercise the ARP,
-#   IPv4, broadcast, foreign-destination, and bad-version cases.
+#   IPv4, broadcast, multicast, foreign-destination, and bad-version cases.
 # - Checks: ARP and IPv4 frames for the local or broadcast MAC must be
-#   forwarded unchanged to the correct output, while foreign or malformed IPv4
+#   forwarded unchanged to the correct output, IPv4 frames to a multicast MAC
+#   must be forwarded only when IGMP_G is true, while foreign or malformed IPv4
 #   headers must be dropped silently.
 # - Timing: The test waits on visible AXIS transfers instead of fixed cycle
 #   counts because the wrapper exposes real ready/valid behavior.
@@ -24,7 +26,7 @@ from __future__ import annotations
 import cocotb
 import pytest
 
-from tests.common.regression_utils import run_surf_vhdl_test
+from tests.common.regression_utils import env_flag, run_surf_vhdl_test
 from tests.ethernet.EthMacCore.ethmac_test_utils import (
     FlatEmacEndpoint,
     expect_no_output,
@@ -50,6 +52,8 @@ WRAPPER_PATH = "ethernet/IpV4Engine/wrappers/IpV4EngineDeMuxWrapper.vhd"
 LOCAL_MAC_WIRE = 0x001122334455
 LOCAL_MAC_CFG = mac_config_word_from_wire(LOCAL_MAC_WIRE)
 REMOTE_MAC_WIRE = 0x665544332211
+# 01:00:5E:01:02:03, the RFC 1112 MAC for group 239.1.2.3
+MULTICAST_MAC_WIRE = 0x01005E010203
 
 
 @cocotb.test()
@@ -140,8 +144,41 @@ async def ipv4_demux_routes_and_drops_test(dut):
     await expect_no_output(arp_sink, clk=bench.clk, cycles=12)
     await expect_no_output(ipv4_sink, clk=bench.clk, cycles=12)
 
+    # IPv4 multicast (group traffic and IGMP queries) is only accepted when
+    # the IGMP engine is built in; otherwise the de-mux keeps dropping it.
+    multicast_ipv4 = build_ipv4_frame(
+        dst_mac=MULTICAST_MAC_WIRE,
+        src_mac=REMOTE_MAC_WIRE,
+        src_ip="192.168.10.10",
+        dst_ip="239.1.2.3",
+        protocol=IP_PROTOCOL_UDP,
+        payload=b"demux-multicast-ipv4-payload",
+    )
+    if env_flag("IGMP_G", default=False):
+        multicast_send = cocotb.start_soon(
+            send_contiguous_frame(source, frame_beats_from_bytes(multicast_ipv4), clk=bench.clk)
+        )
+        multicast_observed = await recv_frame(
+            ipv4_sink,
+            clk=bench.clk,
+            ready_signal=dut.mIpv4TReady,
+            timeout_cycles=128,
+        )
+        await multicast_send
+        assert payload_from_beats(multicast_observed) == multicast_ipv4
+    else:
+        await send_contiguous_frame(source, frame_beats_from_bytes(multicast_ipv4), clk=bench.clk)
+        await expect_no_output(ipv4_sink, clk=bench.clk, cycles=12)
+    await expect_no_output(arp_sink, clk=bench.clk, cycles=8)
 
-@pytest.mark.parametrize("parameters", [pytest.param({}, id="ipv4_demux_wrapper")])
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param({"IGMP_G": "false"}, id="ipv4_demux_wrapper"),
+        pytest.param({"IGMP_G": "true"}, id="ipv4_demux_wrapper_igmp"),
+    ],
+)
 def test_IpV4EngineDeMux(parameters):
     run_surf_vhdl_test(
         test_file=__file__,
