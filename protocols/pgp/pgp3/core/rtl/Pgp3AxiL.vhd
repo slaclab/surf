@@ -103,6 +103,7 @@ architecture rtl of Pgp3AxiL is
 --   signal rxFlush         : sl;
 --   signal rxReset         : sl;
    signal syncFlowCntlDis : sl;
+   signal syncTxDisable   : sl;
    signal syncSkpInterval : slv(31 downto 0);
    signal gearboxAlignCnt : SlVectorArray(0 downto 0, 7 downto 0);
 
@@ -539,6 +540,22 @@ begin
          dataOut => syncFlowCntlDis
          );
 
+   -- Sync tx disable
+   U_TxDisable : entity surf.Synchronizer
+      generic map (
+         TPD_G          => TPD_G,
+         RST_POLARITY_G => '1',
+         OUT_POLARITY_G => '1',
+         RST_ASYNC_G    => false,
+         STAGES_G       => 2,
+         INIT_G         => "0")
+      port map (
+         clk     => pgpTxClk,
+         rst     => pgpTxRst,
+         dataIn  => r.txDisable,
+         dataOut => syncTxDisable
+         );
+
    U_SKP_SYNC : entity surf.SynchronizerFifo
       generic map (
          TPD_G         => TPD_G,
@@ -555,6 +572,8 @@ begin
 
    -- Set tx input
 --   pgpTxIn.flush        <= locTxIn.flush or txFlush;
+   pgpTxIn.disable      <= locTxIn.disable or syncTxDisable;
+   pgpTxIn.resetTx      <= locTxIn.resetTx;
    pgpTxIn.opCodeEn     <= locTxIn.opCodeEn;
    pgpTxIn.opCodeData   <= locTxIn.opCodeData;
    pgpTxIn.opCodeNumber <= locTxIn.opCodeNumber;
