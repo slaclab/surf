@@ -24,7 +24,8 @@ entity IpV4EngineDeMuxWrapper is
    generic (
       TPD_G          : time    := 1 ns;
       RST_POLARITY_G : sl      := '1';
-      RST_ASYNC_G    : boolean := false);
+      RST_ASYNC_G    : boolean := false;
+      IGMP_G         : boolean := false);
    port (
       clk         : in  sl;
       rst         : in  sl;
@@ -108,7 +109,8 @@ begin
       generic map (
          TPD_G          => TPD_G,
          RST_POLARITY_G => RST_POLARITY_G,
-         RST_ASYNC_G    => RST_ASYNC_G)
+         RST_ASYNC_G    => RST_ASYNC_G,
+         IGMP_G         => IGMP_G)
       port map (
          localMac     => localMac,
          obMacMaster  => sMacMaster,

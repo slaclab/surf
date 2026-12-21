@@ -116,7 +116,8 @@ begin
       generic map (
          TPD_G          => TPD_G,
          RST_POLARITY_G => RST_POLARITY_G,
-         RST_ASYNC_G    => RST_ASYNC_G)
+         RST_ASYNC_G    => RST_ASYNC_G,
+         IGMP_G         => IGMP_G)
       port map (
          -- Local Configurations
          localMac     => localMac,
