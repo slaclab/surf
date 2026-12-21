@@ -123,7 +123,7 @@ begin
          v.yVld(i) := r.yVld(i-1);
       end loop;
       -- C PATH has configurable 2...4 c-c delay
-      v.yVld(r.yVld'left-1-CIN_REG_G) := v.yVld(r.yVld'left-1-CIN_REG_G) and cVld;
+      v.yVld(2-CIN_REG_G) := v.yVld(2-CIN_REG_G) and cVld;
 
 
       -- A B and C input registers 2 deep
