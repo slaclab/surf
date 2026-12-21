@@ -14,7 +14,8 @@
 # - Stimulus: Read the capability register, then write the control register
 #   fields that drive TX disable, flow-control disable, loopback, and resets.
 # - Checks: Readback must match the written values and the wrapper-exported
-#   control outputs must reflect the programmed register state.
+#   control outputs, including the synchronized skip interval, must reflect
+#   the programmed register state.
 # - Timing: The bench leaves several AXI-Lite clock cycles after reset and each
 #   transaction so the synchronized register outputs settle cleanly.
 
@@ -40,9 +41,17 @@ async def pgp4_axil_register_test(dut):
     assert (capabilities & 0x1) == 0x1
     assert ((capabilities >> 8) & 0xFF) == 1
 
-    # The scratch register is useful as a very simple write/read sanity check.
+    # The skip interval output must come up at its reset default and follow
+    # writes to the SkipInterval register (0x008).
+    await tb.cycle(4)
+    assert dut.skpIntervalOut.value.is_resolvable, "skpInterval output is not driven"
+    assert int(dut.skpIntervalOut.value) == 5000
+
     await axil_write_u32(tb.axil, 0x008, 0x13579BDF)
     assert await axil_read_u32(tb.axil, 0x008) == 0x13579BDF
+    await tb.cycle(4)
+    assert dut.skpIntervalOut.value.is_resolvable, "skpInterval output is not driven"
+    assert int(dut.skpIntervalOut.value) == 0x13579BDF
 
     # This control word drives several independent output fields.
     await axil_write_u32(tb.axil, 0x00C, 0x7D)

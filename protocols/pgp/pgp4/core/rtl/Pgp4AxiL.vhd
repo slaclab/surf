@@ -606,7 +606,7 @@ begin
       port map (
          clk     => pgpTxClk,
          dataIn  => r.skpInterval,
-         dataOut => pgpTxIn.skpInterval);
+         dataOut => skpInterval);
 
    U_TxSyncVec : entity surf.SynchronizerVector
       generic map (
