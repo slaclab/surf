@@ -47,7 +47,8 @@ entity Pgp4AxiLDirectWrapper is
       flowCntlDisOut : out std_logic;
       resetTxOut     : out std_logic;
       resetRxOut     : out std_logic;
-      loopbackOut    : out std_logic_vector(2 downto 0));
+      loopbackOut    : out std_logic_vector(2 downto 0);
+      skpIntervalOut : out std_logic_vector(31 downto 0));
 end entity Pgp4AxiLDirectWrapper;
 
 architecture rtl of Pgp4AxiLDirectWrapper is
@@ -74,6 +75,7 @@ begin
    resetTxOut     <= pgpTxIn.resetTx;
    resetRxOut     <= pgpRxIn.resetRx;
    loopbackOut    <= pgpRxIn.loopback;
+   skpIntervalOut <= pgpTxIn.skpInterval;
 
    U_Sh : entity surf.SlaveAxiLiteIpIntegrator
       generic map (
