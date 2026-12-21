@@ -112,6 +112,7 @@ begin
          XIL_DEVICE_G  => XIL_DEVICE_G,
          MEMORY_TYPE_G => MEMORY_TYPE_G,
          REG_IN_G      => REG_IN_G,
+         FULL_RANGE_G  => FULL_RANGE_G,
          USER_WIDTH_G  => slvDelayIn'length,
          PHASE_WIDTH_G => INT_PHASE_WIDTH_G)
       port map (
