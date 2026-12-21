@@ -52,6 +52,7 @@ begin
          TPD_G         => TPD_G,
          XIL_DEVICE_G  => XIL_DEVICE_G,
          ILEAVE_CHAN_G => ILEAVE_CHAN_G,
+         USER_WIDTH_G  => USER_WIDTH_G,
          REG_IN_G      => REG_IN_G,
          REG_OUT_G     => REG_OUT_G)
       port map (
@@ -71,6 +72,7 @@ begin
          TPD_G         => TPD_G,
          XIL_DEVICE_G  => XIL_DEVICE_G,
          ILEAVE_CHAN_G => ILEAVE_CHAN_G,
+         USER_WIDTH_G  => USER_WIDTH_G,
          REG_IN_G      => REG_IN_G,
          REG_OUT_G     => REG_OUT_G)
       port map (
