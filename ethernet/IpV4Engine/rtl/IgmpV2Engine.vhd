@@ -214,7 +214,8 @@ begin
 
                   -- Setup the IPv4 base header
                   ssiSetUserSof(EMAC_AXIS_CONFIG_C, v.obIgmpMaster, '1');
-                  v.obIgmpMaster.tData(47 downto 0)   := igmpIp(r.txCnt)(31 downto 8) & x"5E_00_01";  -- IPv4mcast
+                  -- RFC 1112: only the low 23 bits of the group address map into the MAC
+                  v.obIgmpMaster.tData(47 downto 0)   := igmpIp(r.txCnt)(31 downto 16) & '0' & igmpIp(r.txCnt)(14 downto 8) & x"5E_00_01";  -- IPv4mcast
                   v.obIgmpMaster.tData(95 downto 64)  := localIp;  -- SRC IP
                   v.obIgmpMaster.tData(127 downto 96) := igmpIp(r.txCnt);  -- DST IP
 

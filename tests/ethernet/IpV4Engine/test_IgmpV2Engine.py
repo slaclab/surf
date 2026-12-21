@@ -16,7 +16,8 @@
 #   emit it, including valid membership reports and queries plus an invalid
 #   checksum query that should be ignored.
 # - Checks: Configured multicast groups must emit the expected pseudo-header
-#   report frames, a valid general query must re-arm reporting, and an inbound
+#   report frames (destination MAC from the low 23 group address bits, per
+#   RFC 1112), a valid general query must re-arm reporting, and an inbound
 #   membership report with a matching group address must suppress the local
 #   pending report for that group.
 # - Timing: The wrapper runs the engine at a tiny simulated `CLK_FREQ_G` so the
@@ -57,7 +58,8 @@ LOCAL_IP_CFG = ipv4_config_word(LOCAL_IP)
 ROUTER_IP = "192.168.70.1"
 GROUP0 = "239.1.2.3"
 GROUP0_CFG = ipv4_config_word(GROUP0)
-GROUP1 = "239.9.8.7"
+# Second octet >= 128 checks that the report MAC drops group address bit 23.
+GROUP1 = "239.255.8.7"
 GROUP1_CFG = ipv4_config_word(GROUP1)
 OTHER_HOST_IP = "192.168.70.44"
 ROUTER_MAC = 0x665544332211
