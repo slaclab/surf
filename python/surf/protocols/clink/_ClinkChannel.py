@@ -138,7 +138,7 @@ class ClinkChannel(pr.Device):
         self.add(pr.RemoteVariable(
             name        = "SwControlValue",
             description = "Software camera control bit values",
-            offset      =  0x18,
+            offset      =  0x1C,
             bitSize     =  4,
             bitOffset   =  0,
             mode        = "RW",
@@ -147,7 +147,7 @@ class ClinkChannel(pr.Device):
         self.add(pr.RemoteVariable(
             name        = "SwControlEn",
             description = "Software camera control bit enable mask for lane A",
-            offset      =  0x1C,
+            offset      =  0x18,
             bitSize     =  4,
             bitOffset   =  0,
             mode        = "RW",
