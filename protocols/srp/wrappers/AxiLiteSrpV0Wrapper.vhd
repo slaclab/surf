@@ -62,6 +62,7 @@ architecture rtl of AxiLiteSrpV0Wrapper is
 
    constant TPD_C         : time                := 10 ns / 4;
    constant AXIS_CONFIG_C : AxiStreamConfigType := ssiAxiStreamConfig(16);
+   constant TIMEOUT_C     : positive            := 1000;  -- Short response timeout for simulation
 
    signal axisRst : sl := '0';
 
@@ -178,6 +179,7 @@ begin
    U_DUT : entity surf.AxiLiteSrpV0
       generic map (
          TPD_G               => TPD_C,
+         TIMEOUT_COUNT_G     => TIMEOUT_C,
          RESP_THOLD_G        => 1,
          SLAVE_READY_EN_G    => true,
          GEN_SYNC_FIFO_G     => true,

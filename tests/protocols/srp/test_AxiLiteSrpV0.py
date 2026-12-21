@@ -10,20 +10,23 @@
 
 # Test methodology:
 # - Sweep: Isolate `AxiLiteSrpV0` from the SRPv0 loopback wrapper and exercise
-#   write/read requests plus malformed response handling.
+#   write/read requests plus malformed, missing, and late response handling.
 # - Stimulus: Drive AXI-Lite transactions from cocotb, capture the generated
 #   128-bit SRPv0 stream word, and inject matching or intentionally bad stream
 #   responses.
 # - Checks: The emitted SRPv0 fields must contain the transaction count,
 #   address/opcode, data, and terminal zero word expected by the legacy bridge,
-#   while bad responses must translate into AXI-Lite `SLVERR` responses.
+#   while bad responses must translate into AXI-Lite `SLVERR` responses. A
+#   missing response must time out with `SLVERR`, and neither that timeout nor
+#   a late response for the timed out transaction may block later requests.
 # - Timing: AXI-Lite requests run concurrently with stream capture/response
-#   coroutines so the DUT is checked through real ready/valid handshakes.
+#   coroutines so the DUT is checked through real ready/valid handshakes. The
+#   direct wrapper shortens the response timeout to 1000 clock cycles.
 
 import cocotb
 import pytest
 from cocotb.clock import Clock
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import RisingEdge, with_timeout
 from cocotbext.axi import AxiLiteBus, AxiLiteMaster, AxiResp
 
 from tests.axi.utils import wait_sampled_ready
@@ -33,6 +36,9 @@ from tests.protocols.srp.srp_test_utils import FlatSrpAxis
 
 SRPV0_READ = 0
 SRPV0_WRITE = 1
+
+# Matches TIMEOUT_C in AxiLiteSrpV0Wrapper (8 ns clock).
+RESPONSE_TIMEOUT_US = 1000 * 8 / 1000
 
 
 def srpv0_addr_word(opcode: int, address: int) -> int:
@@ -155,6 +161,38 @@ async def axilite_srpv0_bad_response_recovery_test(dut):
     recovery_txn = await recovery_task
     assert recovery_txn.resp == AxiResp.OKAY
     assert recovery_txn.data == (0xCAFE_BABE).to_bytes(4, "little")
+
+
+@cocotb.test()
+async def axilite_srpv0_timeout_recovery_test(dut):
+    tb = TB(dut)
+    await tb.reset()
+
+    # A request with no response must time out with SLVERR and then let the
+    # next request through.
+    lost_task = cocotb.start_soon(tb.axil.write(0x040, (0x0BAD_F00D).to_bytes(4, "little")))
+    lost_request = await recv_request(tb)
+    lost_txn = await with_timeout(lost_task, 4 * RESPONSE_TIMEOUT_US, "us")
+    assert lost_txn.resp == AxiResp.SLVERR
+
+    read_task = cocotb.start_soon(tb.axil.read(0x044, 4))
+    read_request = await recv_request(tb)
+    assert read_request[0] != lost_request[0]
+
+    # The late response to the timed out write arrives ahead of the response
+    # to the current read. It must be dropped rather than answer the read.
+    await tb.send_response(lost_request)
+    await tb.send_response([read_request[0], read_request[1], 0x600D_CAFE, 0])
+    read_txn = await with_timeout(read_task, 4 * RESPONSE_TIMEOUT_US, "us")
+    assert read_txn.resp == AxiResp.OKAY
+    assert read_txn.data == (0x600D_CAFE).to_bytes(4, "little")
+
+    # Later transactions keep working normally.
+    write_task = cocotb.start_soon(tb.axil.write(0x048, (0x1357_2468).to_bytes(4, "little")))
+    write_request = await recv_request(tb)
+    await tb.send_response(write_request)
+    write_txn = await with_timeout(write_task, 4 * RESPONSE_TIMEOUT_US, "us")
+    assert write_txn.resp == AxiResp.OKAY
 
 
 @pytest.mark.parametrize("parameters", [pytest.param({}, id="direct")])
