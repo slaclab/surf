@@ -1,0 +1,170 @@
+{
+  "source_commit": "b1d43434ec20f5cf1de7095dc8062ac5884daef1",
+  "files": [
+    {
+      "path": "history/reference-index.md",
+      "source_path": "docs/plans/rssi-regression/references/README.md",
+      "sha256": "7332a76a6a5a85d88bda04cac47392b8524ccf9919214709c5c4b27b1ccadb2b"
+    },
+    {
+      "path": "confluence/attachments/RssiDoc.docx",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/RssiDoc.docx",
+      "sha256": "4a2846553f6cb1ab7a9b762a131b552194a15f7bb1533880bfcd59684189cb7e"
+    },
+    {
+      "path": "confluence/attachments/rssi-connection-fsm.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-connection-fsm.png",
+      "sha256": "fa3f82bab60d974ccf7e0c71a43158c2fc9d1fe0739c883af246372d62be52eb"
+    },
+    {
+      "path": "confluence/attachments/rssi-flow-control-example.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-flow-control-example.png",
+      "sha256": "a39f9fc04b2719b370745b78c0eac37731eb485e2e1fb3d9000e14db336efbba"
+    },
+    {
+      "path": "confluence/attachments/rssi-flow-control-summary.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-flow-control-summary.png",
+      "sha256": "6879d0e54f43644fd663f1d4434a5565a3d024c693bcafef899d8e8670b292c6"
+    },
+    {
+      "path": "confluence/attachments/rssi-full-duplex-example.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-full-duplex-example.png",
+      "sha256": "386f7cefbe179755b8d1760f5cc7f2f1e0ee32f6fc83c8fa24ec9423d44f12a8"
+    },
+    {
+      "path": "confluence/attachments/rssi-half-duplex-example.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-half-duplex-example.png",
+      "sha256": "6c77aaf779d076445d75f55c14c2d5920b46ac09d7bd53428e5bfbe21078e287"
+    },
+    {
+      "path": "confluence/attachments/rssi-header-format.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-header-format.png",
+      "sha256": "4c240f8d3b2c6911bf7deba6a9d20377d71d990b440bdb3775bce833fda19ba5"
+    },
+    {
+      "path": "confluence/attachments/rssi-null-segments.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-null-segments.png",
+      "sha256": "7c3dc60188952f4a7cff9be11087ab21b0a1a299986fe94a03ee9d38ea1a660c"
+    },
+    {
+      "path": "confluence/attachments/rssi-retransmission-example.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-retransmission-example.png",
+      "sha256": "662e75fb552a3202bf51943d0b7063793d300958e0528ba78bad50862134640b"
+    },
+    {
+      "path": "confluence/attachments/rssi-syn-segment.png",
+      "source_path": "docs/plans/rssi-regression/references/confluence/attachments/rssi-syn-segment.png",
+      "sha256": "abe0be9c72a8aa4153b3fa1ad4fe4f1e16143353bfb02572af46ef9a7833ec7e"
+    },
+    {
+      "path": "confluence/reliable-slac-streaming-protocol-rssi.html",
+      "source_path": "docs/plans/rssi-regression/references/confluence/reliable-slac-streaming-protocol-rssi.html",
+      "sha256": "6b8bb1f564abbe91585c6cc55493128f6468bdd6ba38eff8742c730cd604a08d"
+    },
+    {
+      "path": "confluence/rssi-discussions-rest.json",
+      "source_path": "docs/plans/rssi-regression/references/confluence/rssi-discussions-rest.json",
+      "sha256": "3ba64dcc97dd30da5e428cc975581ede1e0e08e0272e347d715df79086a1919a"
+    },
+    {
+      "path": "confluence/rssi-discussions-viewpage.html",
+      "source_path": "docs/plans/rssi-regression/references/confluence/rssi-discussions-viewpage.html",
+      "sha256": "23755a997164b789a06e767494b56a70e14ab51c060e4b52b0d2031b91f97dfd"
+    },
+    {
+      "path": "confluence/rssi-discussions.html",
+      "source_path": "docs/plans/rssi-regression/references/confluence/rssi-discussions.html",
+      "sha256": "feb1e5f5622db9bef801b9bbccd8da16ca3299c70c74045c4a0eb0d63fb20083"
+    },
+    {
+      "path": "rfc/draft-ietf-sigtran-reliable-udp-00.html",
+      "source_path": "docs/plans/rssi-regression/references/rfc/draft-ietf-sigtran-reliable-udp-00.html",
+      "sha256": "22cec5c587f8d209cb73171eb01103d3b8bd022b1023546c15d0b84dbf32b2b3"
+    },
+    {
+      "path": "rfc/draft-ietf-sigtran-reliable-udp-00.txt",
+      "source_path": "docs/plans/rssi-regression/references/rfc/draft-ietf-sigtran-reliable-udp-00.txt",
+      "sha256": "1487045a35b7fe2379d3422570c9e6ea3b202b3f76b5483daa3267cc6a630695"
+    },
+    {
+      "path": "rfc/rfc1151.txt",
+      "source_path": "docs/plans/rssi-regression/references/rfc/rfc1151.txt",
+      "sha256": "58be7248bc7ea68e5c2f84a883b38d147367904854e8bccf1970f5409aeb7ffb"
+    },
+    {
+      "path": "rfc/rfc908.txt",
+      "source_path": "docs/plans/rssi-regression/references/rfc/rfc908.txt",
+      "sha256": "3fefba66e845edc49cd1d2b23c0881b2e7cecbf3c749591d666fcef535905b53"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_application.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_application.rst",
+      "sha256": "4f968a1339e04b129fd128714c22b6584e15afc2eff66b53a49c8acfc9e112ff"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_client.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_client.rst",
+      "sha256": "11bb01b791209d9a760906732524eb06633fe51b34b62c81f9637e0c0d10ed0d"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_controller.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_controller.rst",
+      "sha256": "55726a1a444fa52a48f8a7da7ef7de1a56da0a8a9f9af9cbad3bcdd6967a24d1"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_header.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_header.rst",
+      "sha256": "740409ac63d45e9792b9667d3da32a5d02496ab16cff6e007084d1ee8857683f"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_server.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_server.rst",
+      "sha256": "29a257531d0c5a93f4f966630a1349e116c035334c3368d5903339ecaa3076dc"
+    },
+    {
+      "path": "rogue/api_cpp_protocols_rssi_transport.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_cpp_protocols_rssi_transport.rst",
+      "sha256": "9fceafcb9074e8c66cc1dbf9d46158a29acac325f29be087a4aa62e01f0e2e34"
+    },
+    {
+      "path": "rogue/api_python_pyrogue_network_udprssipack.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_python_pyrogue_network_udprssipack.rst",
+      "sha256": "8035d2990bd533cf8332637fd4ec4be459f31547313c1505654827e575ef203c"
+    },
+    {
+      "path": "rogue/api_python_rogue_protocols_rssi_index.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/api_python_rogue_protocols_rssi_index.rst",
+      "sha256": "c71cf7a25550cbb9427fd462322ba3be17392edca64e1fb116678ee1d61ab712"
+    },
+    {
+      "path": "rogue/built_in_protocols_network.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/built_in_protocols_network.rst",
+      "sha256": "f3e93a8082aa150f0262681767df1ad38704d681ef5c3923022134a0930b3583"
+    },
+    {
+      "path": "rogue/built_in_protocols_rssi_client.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/built_in_protocols_rssi_client.rst",
+      "sha256": "500bff24f7fee8f1ecc148d2467b907ba9a6daa28e0aa460dc0df7d3a165fb37"
+    },
+    {
+      "path": "rogue/built_in_protocols_rssi_index.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/built_in_protocols_rssi_index.rst",
+      "sha256": "3c9695c0a0ac3c365f0b61b86e5a3b572c8adf86b27660bd419016cd5d9c547b"
+    },
+    {
+      "path": "rogue/built_in_protocols_rssi_server.rst",
+      "source_path": "docs/plans/rssi-regression/references/rogue/built_in_protocols_rssi_server.rst",
+      "sha256": "6530cbb5509f219b4ab258d44b5daff0d50ec5e405360caaa33e212822cded27"
+    },
+    {
+      "path": "history/rtl-spec-review.md",
+      "source_path": "docs/plans/rssi-regression/rtl-spec-review.md",
+      "sha256": "7e746bed456bb5216bdc808a916ade2c809001483cdbb7db550366ae6cef0330"
+    },
+    {
+      "path": "history/plan.md",
+      "source_path": "docs/plans/rssi-regression/plan.md",
+      "sha256": "3d0f406f0456b93f5ad370e5d4418c8fe9e9dd58c1f838dc52d346e731bb67e7"
+    }
+  ]
+}
