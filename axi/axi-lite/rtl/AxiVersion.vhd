@@ -206,6 +206,12 @@ begin
       -- Close the transaction
       axiSlaveDefault(axilEp, v.axiWriteSlave, v.axiReadSlave, AXI_RESP_DECERR_C);
 
+      -- Hold the address while a reload is requested. The consumer samples it in
+      -- another clock domain, so it must not change during the transfer.
+      if (r.fpgaReload = '1') then
+         v.fpgaReloadAddr := r.fpgaReloadAddr;
+      end if;
+
       ---------------------------------
       -- Uptime counter
       ---------------------------------

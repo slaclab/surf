@@ -16,7 +16,8 @@
 #   scratchpad, toggle the user-reset and FPGA-reload control registers, and
 #   wait a few cycles for the accelerated uptime counter to increment.
 # - Checks: Mapped reads must return `OKAY`, scratchpad and control writes must
-#   update the exported outputs, uptime must advance from zero, and an unmapped
+#   update the exported outputs, the reload address must not change while a
+#   reload is requested, uptime must advance from zero, and an unmapped
 #   read must return `DECERR` when the wrapper error path is enabled.
 # - Timing: The bench uses bounded post-write clock waits around the control
 #   outputs and the reduced-frequency uptime configuration so no check depends
@@ -84,6 +85,18 @@ async def register_map_and_controls_test(dut):
     await tb.cycle(2)
     assert int(dut.fpgaReload.value) == 1
     assert int(dut.fpgaReloadAddr.value) == 0x11223344
+
+    # The address must stay stable while the reload request is set
+    await tb.axil.write(0x108, b"\x88\x77\x66\x55")
+    await tb.cycle(2)
+    assert int(dut.fpgaReloadAddr.value) == 0x11223344
+
+    # Clearing the request makes the address writable again
+    await tb.axil.write(0x104, b"\x00\x00\x00\x00")
+    await tb.axil.write(0x108, b"\x88\x77\x66\x55")
+    await tb.cycle(2)
+    assert int(dut.fpgaReload.value) == 0
+    assert int(dut.fpgaReloadAddr.value) == 0x55667788
 
 
 @cocotb.test()

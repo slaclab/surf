@@ -111,7 +111,7 @@ class AxiVersion(pr.Device):
 
         self.add(pr.RemoteVariable(
             name        = 'FpgaReloadAddress',
-            description = 'Reload start address',
+            description = 'Reload start address. Writes are ignored while FpgaReload is set',
             offset      = 0x108,
             bitSize     = 32,
             bitOffset   = 0x00,
