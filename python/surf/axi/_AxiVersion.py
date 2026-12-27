@@ -123,6 +123,8 @@ class AxiVersion(pr.Device):
 
         @self.command(hidden=True)
         def FpgaReloadAtAddress(arg):
+            # Prevent the auto-reload timer from requesting a reload before the new address is written
+            self.FpgaReloadHalt.set(1)
             self.FpgaReloadAddress.set(arg)
             self.FpgaReload()
 
