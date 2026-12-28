@@ -72,6 +72,8 @@ entity RssiMonitor is
 
       --
       rxLastSeqN_i   : in slv(7 downto 0);
+      -- Same frozen ACK value used by RssiHeaderReg during header construction.
+      txAckSeqN_i    : in slv(7 downto 0);
       rxWindowSize_i : in integer range 1 to 2 ** (WINDOW_ADDR_SIZE_G);
 
       -- Do not request resend if tx buffer empty
@@ -201,7 +203,7 @@ begin
    comb : process (ackHeadSt_i, connActive_i, dataHeadSt_i, localBusy_i,
                    nullHeadSt_i, r, rssiParam_i, rstHeadSt_i, rst_i, rxDrop_i,
                    rxFlags_i, rxLastSeqN_i, rxValid_i, rxWindowSize_i,
-                   s_status, txBufferEmpty_i) is
+                   s_status, txAckSeqN_i, txBufferEmpty_i) is
       variable v : RegType;
    begin
       v := r;
@@ -340,7 +342,8 @@ begin
       ------------------------------------------------------------
       -- /////////////////////////////////////////////////////////
 
-      -- Ack seqN registering when it is sent
+      -- Retire only the ACK snapshot encoded in the header. RX delivery may
+      -- advance during this multi-cycle strobe and must remain pending.
       if (connActive_i = '0') then
          v.lastAckSeqN := rxLastSeqN_i;
       elsif (
@@ -349,7 +352,7 @@ begin
          rstHeadSt_i = '1' or
          nullHeadSt_i = '1'
          ) then
-         v.lastAckSeqN := rxLastSeqN_i;
+         v.lastAckSeqN := txAckSeqN_i;
       else
          v.lastAckSeqN := r.lastAckSeqN;
       end if;

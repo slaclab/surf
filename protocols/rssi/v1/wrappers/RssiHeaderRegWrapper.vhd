@@ -54,7 +54,8 @@ entity RssiHeaderRegWrapper is
       addr_i         : in  slv(7 downto 0);
       headerData_o   : out slv((RSSI_WORD_WIDTH_C * 8)-1 downto 0);
       ready_o        : out sl;
-      headerLength_o : out positive
+      headerLength_o : out positive;
+      txAckSeqN_o    : out slv(7 downto 0)
    );
 end entity RssiHeaderRegWrapper;
 
@@ -99,6 +100,7 @@ begin
          addr_i         => addr_i,       -- [in]
          headerData_o   => headerData_o, -- [out]
          ready_o        => ready_o,      -- [out]
-         headerLength_o => headerLength_o); -- [out]
+         headerLength_o => headerLength_o, -- [out]
+         txAckSeqN_o    => txAckSeqN_o); -- [out]
 
 end architecture mapping;

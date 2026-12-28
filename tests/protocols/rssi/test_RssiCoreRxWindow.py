@@ -18,9 +18,8 @@
 # - Timing: Bound the collection and retries, including time for late duplicates.
 
 import cocotb
-import pytest
 
-from tests.common.regression_utils import cocotb_filtered_env, env_flag, run_surf_vhdl_test
+from tests.common.regression_utils import cocotb_filtered_env, run_surf_vhdl_test
 from tests.protocols.rssi.rssi_test_utils import (
     build_data_header, build_null_header, stream_words_from_header,
 )
@@ -127,7 +126,5 @@ def test_RssiCoreRxWindow():
     run_window("null_then_data|null_after_drain")
 
 
-@pytest.mark.skipif(not env_flag("RUN_RSSI_KNOWN_ISSUE_TESTS", default=False),
-                    reason="Set RUN_RSSI_KNOWN_ISSUE_TESTS=1 to reproduce the full-window NULL stall")
 def test_RssiCoreRxWindow_full():
     run_window("null_while_full")

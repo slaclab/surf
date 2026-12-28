@@ -134,7 +134,7 @@ Use the existing [test setup](../../README.md) and run from the SURF root.
 
 ```bash
 python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py
-RUN_RSSI_KNOWN_ISSUE_TESTS=1 python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py -k _full
+python -m pytest -q tests/protocols/rssi/test_RssiCoreRxWindow.py -k _full
 ```
 
 The default group sends NULL 61 then DATA 62–64 at 0, 1, 2 and 8 idle
@@ -143,12 +143,88 @@ and filling all four slots with 57–60, waiting to send NULL until the sink
 drains. The independent peer checks payload words and framing at the
 application boundary, including a tail for duplicate delivery.
 
-The gated case sends an additional NULL 61 while full. This tests receiver
-robustness to a fifth sequence-consuming segment. On `d68586e5e` delivery
-stops at 60 even after retries with space available. The in-order NULL path
-can reuse an occupied slot. See the [investigation](../../../docs/plans/rssi-null-window/README.md).
-Remove the gate when the receiver preserves pending data and delivers
-56–60 and 62–64 exactly once after retries, with the link still open.
+The full-window case also runs by default and sends an additional NULL 61
+while full. This tests receiver robustness to a fifth sequence-consuming
+segment. On `d68586e5e` delivery stops at 60 even after retries with space
+available. The receiver now rejects a new NULL targeting an occupied slot,
+preserving pending data and delivering 56–60 and 62–64 exactly once after
+retries, with the link still open. See the
+[investigation](../../../docs/plans/rssi-null-window/README.md).
+
+## ACK and window recovery investigation
+
+[test_RssiCoreAckRecovery.py](test_RssiCoreAckRecovery.py) uses the real server
+and an independent wire peer. Default controls cover repeated NULL after ACK
+loss (including sequence zero), rejection of a corrupt non-BUSY ACK, and
+recovery after out-of-order DATA and a stale reverse ACK. Pure ACKs carry
+independent reverse-direction progress and remain admissible with an
+ahead-of-frontier sequence. DATA retries are spaced to isolate admission
+from ACK construction timing.
+
+The default ACK timing sweep covers 0–15 idle clocks between two DATA frames,
+with ordinary and wrapping sequence numbers. The monitor retires the ACK
+snapshot encoded by the header, preserving receive progress made during
+header construction. [test_RssiCoreAckAccounting.py](test_RssiCoreAckAccounting.py)
+adds bidirectional piggyback timing, a DATA header held by real transport FIFO
+backpressure, and reset or close/reopen during that hold. Header-register and monitor
+unit tests check snapshot alignment on the first strobe cycle and close/reopen.
+See the [design record](../../../docs/plans/rssi-ack-accounting/README.md).
+
+[test_RssiCoreAckKeepalive.py](test_RssiCoreAckKeepalive.py) holds a four-credit
+sender window under real receiver BUSY for four NULL periods, with and without
+lost DATA and with sequence wrap. ACK-only keepalives use next-send SEQ without
+allocating a receive slot; a valid reverse ACK still frees the server TX window.
+Malformed/checksum/reverse-ACK controls retain rejection, drain/replay checks
+exact SSI payload, and subsequent silence must still close the connection.
+See the [admission decision](../../../docs/plans/rssi-ack-keepalive/README.md).
+
+Opt-in cases still expose missing replacement ACKs for duplicate DATA and
+corrupt BUSY assertion/release changing retry behavior. Observation budgets
+include the header/checksum/FIFO pipeline; they do not certify the draft's
+precise deadline.
+
+[test_RssiCoreWindowReplay.py](test_RssiCoreWindowReplay.py) distinguishes
+accepted frames from delivered payload and traces cumulative ACKs. Default
+controls probe a full window with ACK, duplicate DATA, and excess DATA, then
+drain/replay. All run with and without sequence wrap. The excess-NULL case
+also runs by default and detects a backward ACK. Before the RX occupancy
+guard, it reproduced the board's one-valid/three-dropped replay totals and
+identified the accepted frame as the final duplicate DATA. Counters alone
+cannot identify that distinction.
+
+```bash
+./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreAckRecovery.py \
+    tests/protocols/rssi/test_RssiCoreWindowReplay.py
+RUN_RSSI_KNOWN_ISSUE_TESTS=1 ./.venv/bin/python -m pytest -n 0 -q \
+    tests/protocols/rssi/test_RssiCoreAckRecovery.py \
+    tests/protocols/rssi/test_RssiCoreWindowReplay.py
+```
+
+The second command intentionally fails on the remaining ACK/BUSY defects. See the
+[investigation record](../../../docs/plans/rssi-drop-investigation/README.md)
+for causes, validation and the condition for removing each gate.
+
+### Real Rogue peer without hardware
+
+Run [rssi_rogue_peer.py](rssi_rogue_peer.py) from the repository root using an
+environment with Rogue installed. It prints the library version and binds
+only ephemeral localhost UDP ports. It shares the RSSI wire codec with the
+RTL tests and uses neither a board nor a simulated Rogue implementation.
+
+```bash
+python -m tests.protocols.rssi.rssi_rogue_peer
+RUN_RSSI_KNOWN_ISSUE_TESTS=1 python -m tests.protocols.rssi.rssi_rogue_peer
+```
+
+Default controls check idle NULL with one available slot and corrupt BUSY
+assertion/release. Gated cases expose timer NULL exceeding a four-slot window
+and lost-ACK repair for duplicate DATA/NULL. The duplicate peer sends at most
+14 retries at 20 ms intervals and allows 100 ms scheduling tolerance for a
+negotiated 5 ms ACK deadline; current Rogue waits approximately 335 ms for its
+idle NULL. These are standalone `unittest` cases because the normal SURF test
+environment does not require the native Rogue library. Promote each gated
+case after the corresponding repair; the timing checks need a responsive host.
 
 ## RSSI-Specific Expectations
 

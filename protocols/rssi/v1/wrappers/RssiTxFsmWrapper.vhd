@@ -174,7 +174,8 @@ begin
          addr_i         => rdHeaderAddr,  -- [in]
          headerData_o   => rdHeaderData,  -- [out]
          ready_o        => headerRdy,     -- [out]
-         headerLength_o => headerLength); -- [out]
+         headerLength_o => headerLength, -- [out]
+         txAckSeqN_o    => open); -- [out]
 
    -- Real DUT hookup.
    U_DUT : entity surf.RssiTxFsm

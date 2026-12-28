@@ -304,6 +304,7 @@ begin
 
       variable v        : RegType;
       variable tailFits : boolean;
+      variable pureAck  : boolean;
 
    begin
       v := r;
@@ -421,6 +422,9 @@ begin
             -- Segment is ACK, DATA, RST, or NULL
             elsif (v.rxF.syn = '0' and chksumValid_i = '1') then  --
 
+               pureAck := (r.rxF.data = '0' and v.rxF.ack = '1' and
+                           v.rxF.nul = '0' and v.rxF.rst = '0');
+
                -- Check header
                if (
                   -- Checksum
@@ -429,13 +433,23 @@ begin
                   v.rxF.eack = '0' and
                   -- Check length
                   r.rxHeadLen = toSlv(8, 8) and
-                  -- Check SeqN range
-                  (r.rxSeqN - r.inOrderSeqN) <= 1 and
+                  -- An established pure ACK reports next-send SEQ without
+                  -- consuming it, including when earlier DATA was lost.
+                  ((pureAck and connActive_i = '1') or
+                   (r.rxSeqN - r.inOrderSeqN) <= 1) and
                   -- Check AckN range
                   (r.rxAckN - lastAckN_i)    <= txWindowSize_i
                   ) then
+                  if (pureAck) then
+                     -- Only a complete, clean one-word ACK can bypass SEQ.
+                     if (r.tspSsiMaster.keep(FULL_KEEP_C'range) = FULL_KEEP_C and
+                         r.tspSsiMaster.eof = '1' and r.tspSsiMaster.eofe = '0') then
+                        v.tspState := VALID_S;
+                     else
+                        v.tspState := DROP_S;
+                     end if;
                   -- Valid data segment
-                  if (r.rxF.data = '1' and
+                  elsif (r.rxF.data = '1' and
                       v.rxF.ack = '1' and
                       v.rxF.nul = '0' and
                       v.rxF.rst = '0') then
@@ -457,6 +471,11 @@ begin
                         v.duplicateData := '1';
                         v.tspState      := DATA_S;
                      end if;
+                  elsif (r.rxF.data = '0' and v.rxF.nul = '1' and
+                         r.rxSeqN - r.inOrderSeqN = 1 and
+                         r.windowArray(conv_integer(r.rxBufferAddr)).occupied = '1') then
+                     -- A new NULL consumes a slot and must preserve unread DATA.
+                     v.tspState := DROP_S;
                   elsif (r.rxF.data = '0') then
                      -- Valid non data segment
                      v.tspState := VALID_S;

@@ -38,7 +38,7 @@ entity RssiHeaderReg is
       RST_HEADER_SIZE_G  : natural := 8;
       NULL_HEADER_SIZE_G : natural := 8;
       DATA_HEADER_SIZE_G : natural := 8
-      );
+   );
    port (
       clk_i : in sl;
       rst_i : in sl;
@@ -69,7 +69,9 @@ entity RssiHeaderReg is
       addr_i         : in  slv(7 downto 0);
       headerData_o   : out slv((RSSI_WORD_WIDTH_C * 8)-1 downto 0);
       ready_o        : out sl;
-      headerLength_o : out positive
+      headerLength_o : out positive;
+      -- Frozen ACK used by the current header and transmit accounting.
+      txAckSeqN_o : out slv(7 downto 0)
       );
 end entity RssiHeaderReg;
 
@@ -84,7 +86,6 @@ architecture rtl of RssiHeaderReg is
       busy   : sl;
       txSeqN : slv(7 downto 0);
       rxAckN : slv(7 downto 0);
-
    end record RegType;
 
    constant REG_INIT_C : RegType := (
@@ -150,7 +151,7 @@ begin
             when 16#00# =>
                v.headerData := "0001000" & r.busy & toSlv(RST_HEADER_SIZE_G, 8) &
                                txSeqN_i & r.rxAckN &
-                               x"00" & x"00" &  -- Reserved
+                               x"00" & x"00" & -- Reserved
                                x"00" & x"00";   -- Place for checksum
                v.rdy := '1';
             when others =>
@@ -163,7 +164,7 @@ begin
             when 16#00# =>
                v.headerData := "0" & r.ack & "00000" & r.busy & toSlv(DATA_HEADER_SIZE_G, 8) &
                                txSeqN_i & r.rxAckN &
-                               x"00" & x"00" &  -- Reserved
+                               x"00" & x"00" & -- Reserved
                                x"00" & x"00";   -- Place for checksum
                v.rdy := '1';
             when others =>
@@ -176,7 +177,7 @@ begin
             when 16#00# =>
                v.headerData := "0100000" & r.busy & toSlv(DATA_HEADER_SIZE_G, 8) &
                                txSeqN_i & r.rxAckN &
-                               x"00" & x"00" &  -- Reserved
+                               x"00" & x"00" & -- Reserved
                                x"00" & x"00";   -- Place for checksum
                v.rdy := '1';
             when others =>
@@ -191,7 +192,7 @@ begin
             when 16#00# =>
                v.headerData := "0" & r.ack & "00100" & r.busy & toSlv(NULL_HEADER_SIZE_G, 8) &
                                txSeqN_i & r.rxAckN &
-                               x"00" & x"00" &  -- Reserved
+                               x"00" & x"00" & -- Reserved
                                x"00" & x"00";   -- Place for checksum
                v.rdy := '1';
             when others =>
@@ -238,6 +239,8 @@ begin
    ---------------------------------------------------------------------
    -- Output assignment
    headerData_o <= r.headerData;
+   txAckSeqN_o  <= r.rxAckN;
    ready_o      <= r.rdy;
 ---------------------------------------------------------------------
+
 end architecture rtl;
