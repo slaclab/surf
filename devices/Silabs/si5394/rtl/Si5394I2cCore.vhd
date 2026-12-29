@@ -207,7 +207,7 @@ begin
                v.ramAddr := r.ramAddr + 1;
 
                -- Check for forced timeout condition
-               if (ramData = x"FF_FFFF_FFFF") then
+               if (ramData = x"F_FFFF") then
                   -- Init the timer
                   v.timer := TIMEOUT_CAL_C;
 
