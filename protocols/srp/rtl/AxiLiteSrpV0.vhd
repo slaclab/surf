@@ -31,7 +31,8 @@ use surf.AxiLitePkg.all;
 entity AxiLiteSrpV0 is
    generic (
       -- General Config
-      TPD_G : time := 1 ns;
+      TPD_G           : time     := 1 ns;
+      TIMEOUT_COUNT_G : positive := 156250000;  -- AXI-Lite response timeout in axilClk cycles
 
       -- FIFO Config
       RESP_THOLD_G        : integer range 0 to (2**24) := 1;  -- =1 = normal operation
@@ -74,7 +75,7 @@ architecture rtl of AxiLiteSrpV0 is
 
    constant INTERNAL_AXIS_CFG_C : AxiStreamConfigType := ssiAxiStreamConfig(16, TKEEP_COMP_C);
 
-   constant TIMEOUT_COUNT_C : integer := 156250000;
+   constant TIMEOUT_COUNT_C : integer := TIMEOUT_COUNT_G;
 
    signal rxFifoAxisMaster : AxiStreamMasterType;
    signal rxFifoAxisSlave  : AxiStreamSlaveType;
@@ -223,7 +224,11 @@ begin
 
          when WAIT_AXIS_RESP_S =>
             v.timeoutCount := r.timeoutCount + 1;
-            if (rxFifoAxisMaster.tValid = '1') then
+            if (rxFifoAxisMaster.tValid = '1' and rxFifoAxisMaster.tLast = '1' and
+                rxFifoAxisMaster.tData(31 downto 0) /= r.txnCount) then
+               -- Drop a late response from a previously timed out transaction
+               v.rxFifoAxisSlave.tReady := '1';
+            elsif (rxFifoAxisMaster.tValid = '1') then
                v.txnCount               := r.txnCount + 1;
                v.rxFifoAxisSlave.tReady := '1';
 
@@ -280,6 +285,9 @@ begin
                   v.sAxilReadSlave.rdata := (others => '1');
                   axiSlaveReadResponse(v.sAxilReadSlave, AXI_RESP_SLVERR_C);
                end if;
+               -- Skip the timed out transaction ID and accept new requests
+               v.txnCount := r.txnCount + 1;
+               v.state    := WAIT_AXIL_REQ_S;
             end if;
 
          when BLEED_S =>
