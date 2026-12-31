@@ -137,10 +137,6 @@ begin
       v.dataRxD1    := dataRx_i;
       v.chariskRxD1 := chariskRx_i;
 
-      -- Buffer aligned data
-      v.dataAlignedD1 := vDataaligned;
-      v.charAlignedD1 := vCharAligned;
-
       -- Register the alignment
       if (alignFrame_i = '1') then
          v.position := detectPosFuncSwap(dataRx_i, chariskRx_i, GT_WORD_SIZE_C);
@@ -158,6 +154,11 @@ begin
       -- Align the bytes within the words
       vDataaligned := JesdDataAlign(vTwoWordbuff, r.position, GT_WORD_SIZE_C);
       vCharAligned := JesdCharAlign(vTwoCharBuff, r.position, GT_WORD_SIZE_C);
+
+      -- Buffer aligned data (after computing it: a variable read before its assignment keeps the
+      -- value of the previous run of the process)
+      v.dataAlignedD1 := vDataaligned;
+      v.charAlignedD1 := vCharAligned;
 
       -- Buffer aligned word and replace the alignment characters with the data
       vTwoWordbuffAl := r.dataAlignedD1 & vDataaligned;

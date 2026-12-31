@@ -19,6 +19,7 @@
 #   replicate this. Use predict_char_restoration() (not predict_char_replacement).
 # - Checks: char restoration — original data recovered, charisk cleared, alignErr
 #   on misplaced K-chars, positionErr on bad comma position.
+#   Replaced octets (/F/) of a non-scrambled stream, in each position of a word.
 #   Seeded-random soak: fixed-seed reproducibility.
 # - BIG-endian output: sampleData_o first sample in time at bits [31:16].
 #   Do NOT apply endian_swap_32 for standalone AlignFrRepCh bench.
@@ -35,6 +36,7 @@ import random
 
 import cocotb
 import pytest
+from cocotb.triggers import RisingEdge, Timer
 
 from tests.common.regression_utils import sample_after_tpd
 
@@ -46,6 +48,7 @@ from tests.common.regression_utils import (
     run_surf_vhdl_test,
 )
 from tests.protocols.jesd204b.jesd204b_test_utils import (
+    F_CHAR,
     JesdTB,
     K_CHAR,
     predict_char_restoration,
@@ -228,7 +231,86 @@ async def test_char03_restore_scrambled(dut):
 
 
 # ---------------------------------------------------------------------------
-# Test 3 (char restoration): alignErr on misplaced K-char
+# Test 3 (char restoration): replaced octets in a non-scrambled stream
+# ---------------------------------------------------------------------------
+
+
+def _replaced_stream(n_words: int, *, f: int) -> tuple[list[int], list[tuple[int, int]]]:
+    """Original words, and the (data, charisk) words a transmitter sends for them.
+
+    Without scrambling, a transmitter replaces the last octet of a frame by /F/ if
+    it equals the one of the previous frame, unless that one was replaced itself.
+    """
+    rng = random.Random(0xC0C0_F00D)
+    octets: list[int] = []
+    sent: list[int] = []
+    charisk: list[int] = []
+    for i in range(4 * n_words):
+        octet = rng.randrange(256)
+        if i % f != f - 1 or i < f:
+            replaced = False
+        else:
+            # Repeat every other last octet
+            if rng.randrange(2):
+                octet = octets[i - f]
+            replaced = octet == octets[i - f] and not charisk[i - f]
+        octets.append(octet)
+        sent.append(F_CHAR if replaced else octet)
+        charisk.append(int(replaced))
+
+    words = range(0, 4 * n_words, 4)
+    # The first octet in time is data[7:0]
+    original = [int.from_bytes(octets[i:i + 4], "little") for i in words]
+    received = [
+        (
+            int.from_bytes(sent[i:i + 4], "little"),
+            sum(k << lane for lane, k in enumerate(charisk[i:i + 4])),
+        )
+        for i in words
+    ]
+    return original, received
+
+
+@cocotb.test(skip=env_sl("SCR_ENABLE", default=0) != 0)
+async def test_char03_restore_replaced(dut):
+    """Non-scrambled: a replaced octet gets the one of the previous frame (§5.3.3.4.2).
+
+    For the first frame of a word, that octet is in the previous word.
+    """
+    f = env_int("F_G", default=2)
+
+    tb = _init_dut(dut, scr_enable=0)
+    await tb.reset()
+
+    n_words = 256
+    original, received = _replaced_stream(n_words, f=f)
+    # Each position which can be replaced is
+    assert {k for _, charisk in received for k in range(4) if charisk >> k & 1} == set(
+        range(f - 1, 4, f)
+    )
+
+    _DELAY = 2
+    for cycle_i in range(n_words):
+        # The inputs change before the DUT's registers (TPD_G), as if they came
+        # from registers too: the combinatorial process then runs last for the
+        # latter, not for a late input
+        await RisingEdge(dut.clk)
+        dut.dataRx_i.value, dut.chariskRx_i.value = received[cycle_i]
+        await Timer(2, unit="ns")
+        if cycle_i < _DELAY:
+            continue
+        idx = cycle_i - _DELAY
+        exp = int.from_bytes(original[idx].to_bytes(4, "little"), "big")
+        got = int(dut.sampleData_o.value)
+        assert got == exp, (
+            f"mismatch at word {idx}: got={got:#010x} exp={exp:#010x} "
+            f"charisk={received[idx][1]:#x} (f={f})"
+        )
+        assert int(dut.alignErr_o.value) == 0, f"alignErr_o asserted at word {idx}"
+
+
+# ---------------------------------------------------------------------------
+# Test 4 (char restoration): alignErr on misplaced K-char
 # ---------------------------------------------------------------------------
 
 
@@ -271,7 +353,7 @@ async def test_char03_align_error(dut):
 
 
 # ---------------------------------------------------------------------------
-# Test 4 (char restoration): positionErr on bad comma position at alignment
+# Test 5 (char restoration): positionErr on bad comma position at alignment
 # ---------------------------------------------------------------------------
 
 
@@ -324,7 +406,7 @@ async def test_char03_position_error(dut):
 
 
 # ---------------------------------------------------------------------------
-# Test 5 (char restoration): seeded-random soak
+# Test 6 (char restoration): seeded-random soak
 # ---------------------------------------------------------------------------
 
 
