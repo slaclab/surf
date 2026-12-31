@@ -347,8 +347,8 @@ begin
             clk            => devClk_i,
             rst            => devRst_i,
             enable_i       => s_dataValidVec(i),
-            thresoldLow_i  => s_thresoldLowArr(i),
-            thresoldHigh_i => s_thresoldHighArr(i),
+            thresoldLow_i  => s_thresoldLowArr(i)((F_G*8)-1 downto 0),
+            thresoldHigh_i => s_thresoldHighArr(i)((F_G*8)-1 downto 0),
             sampleData_i   => s_sampleDataArr(i),
             testSig_o      => pulse_o(i));
    end generate;

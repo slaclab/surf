@@ -65,9 +65,11 @@ STATUS_ENABLE    = (1 << 7)
 STATUS_LATENCY_SHIFT = 18
 STATUS_LATENCY_MASK  = 0xFF        # bits 18-25
 
-# Latency-sweep constants (at K=32/F=2/GT_WORD_SIZE_C=4)
-LMFC_PERIOD_WORDS = 16             # K*F/GT_WORD_SIZE_C = 32*2/4
-ANCHOR_CYCLES_DELAY_0 = 65        # dataValid 65 cycles after Nth LMFC
+# Latency-sweep constants
+# K*F/GT_WORD_SIZE_C: 16 with the default K=32, F=2
+LMFC_PERIOD_WORDS = env_int("K_G", default=32) * env_int("F_G", default=2) // 4
+# dataValid after Nth LMFC: 4 multiframes of ILAS and a cycle, 65 with the default
+ANCHOR_CYCLES_DELAY_0 = 4 * LMFC_PERIOD_WORDS + 1
 
 # Register addresses
 TX_ENABLE_ADDR   = 0x00
@@ -77,13 +79,15 @@ RX_COMMON_ADDR   = 0x10
 RX_STATUS_BASE   = 0x40
 
 # ---------------------------------------------------------------------------
-# Parameter sweep: L_G=2 fixed, three parameter cases
+# Parameter sweep: L_G=2 fixed, four parameter cases
 # SUBCLASS and SCR_ENABLE are Python-only (not forwarded to GHDL).
 # F_G and K_G are forwarded to GHDL for LMFC period.
 # ---------------------------------------------------------------------------
 PARAMETER_SWEEP = [
     parameter_case("lg2_sc1_noscr", L_G="2", F_G="2", K_G="32", SUBCLASS="1", SCR_ENABLE="0"),
     parameter_case("lg2_sc1_scr",   L_G="2", F_G="2", K_G="32", SUBCLASS="1", SCR_ENABLE="1"),
+    # A frame of a single octet, half as wide as the samples of the RTL default
+    parameter_case("lg2_f1_sc1_noscr", L_G="2", F_G="1", K_G="32", SUBCLASS="1", SCR_ENABLE="0"),
     parameter_case("lg2_sc0_smoke", L_G="2", F_G="2", K_G="32", SUBCLASS="0", SCR_ENABLE="0"),
 ]
 
@@ -536,8 +540,8 @@ async def check_latency_step(axil_rx, *, lane: int = 0) -> int:
 async def test_jesd204b_dlat_sweep(dut):
     """Full-LMFC-wrap arrival-phase sweep.
 
-    Sweeps TX-to-RX forwarding delay over all 16 arrival phases (0..15) at
-    K=32/F=2/GT_WORD_SIZE_C=4 (LMFC_PERIOD_WORDS=16). At each delay step:
+    Sweeps TX-to-RX forwarding delay over all arrival phases, i.e. LMFC_PERIOD_WORDS
+    of them (16 at K=32/F=2/GT_WORD_SIZE_C=4). At each delay step:
     - Links up via drive_loopback_link_up with the given delay_cycles.
     - Reads reported buffer latency (RX status bits 18-25 = FifoSync data_count
       at release time = byte-shift tracking).
@@ -550,7 +554,7 @@ async def test_jesd204b_dlat_sweep(dut):
     Tolerance would hide the one-cycle bug class this test is designed to detect.
 
     At d=0 only: counts devClk cycles from link-up start to dataValid assertion
-    and verifies the count is >= ANCHOR_CYCLES_DELAY_0 (65 anchor).
+    and verifies the count is >= ANCHOR_CYCLES_DELAY_0 (65 at K=32/F=2).
     The 65-cycle value is the ILAS reading time (4 MFs x 16 words) plus one pipeline
     cycle from ALIGN_S entry to dataValid — this matches the current JesdSyncFsmRx
     readBuff release timing.
@@ -654,7 +658,7 @@ async def test_jesd204b_dlat_sweep(dut):
             f"latency_at[{d}]={latency_at[d]}, latency_at[{d+1}]={latency_at[d+1]}, "
             f"diff={diff} (expected -1 or +{LMFC_PERIOD_WORDS-1} for wrap). "
             f"A diff of 0 means no arrival-phase change (coroutine bug). "
-            f"A diff outside {{-1, +15}} means non-unit step (one-cycle RTL bug class). "
+            f"A diff outside {{-1, +{LMFC_PERIOD_WORDS-1}}} means non-unit step (one-cycle RTL bug class). "
             f"Full sweep: {latency_at}"
         )
 
