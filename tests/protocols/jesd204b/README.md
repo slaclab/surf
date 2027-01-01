@@ -43,4 +43,5 @@ decision, not silent proof of complete spec compliance.
 | `test_JesdRxLane.py` | `JesdRxLane` | ILAS multiframe counting through ILA state; DATA phase entry; GT-reported error latching and clearErr behavior | done |
 | `test_JesdTxReg.py` | `JesdTxReg` via `Jesd204bTx` | AXI-Lite enable, sysrefDly, commonCtrl, per-lane status fields and valid counters | done |
 | `test_JesdRxReg.py` | `JesdRxReg` via `Jesd204bRx` | AXI-Lite enable, sysrefDly, linkErrMask, rawData capture, per-lane latency and status | done |
+| `test_JesdTxRogue.py` | PyRogue `JesdTx` model | Per-lane status variable width and lane range against the `JesdTxReg` status layout (Rogue only) | done |
 | `test_Jesd204bLoopback.py` | `Jesd204bLoopbackWrapper` | Full CGS→ILAS→DATA loopback: scrambler data integrity, deterministic latency, resync, error injection | done |

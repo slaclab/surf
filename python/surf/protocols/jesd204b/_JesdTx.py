@@ -215,7 +215,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "GTReady",
                 description  =  "GT Ready. Jesd clock ok PLLs are locked and GT is ready to receive data.",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  0,
                 mode         =  "RO",
@@ -225,7 +225,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "DataValid",
                 description  =  "Jesd Data Valid. Goes high after the code synchronization and ILAS sequence is complete (More info in Jesd204b standard).",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  1,
                 mode         =  "RO",
@@ -235,7 +235,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "IlasActive",
                 description  =  "ILA sequence Active. Only 1 for 4 multiframe clock cycles then it drops (More info in Jesd204b standard).",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  2,
                 mode         =  "RO",
@@ -245,7 +245,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "nSync",
                 description  =  "nSync. 0 - Not synchronised. 1 - Indicates that code group synchronization has been completed.",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  3,
                 mode         =  "RO",
@@ -255,7 +255,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "TxEnabled",
                 description  =  "Tx Lane Enabled. Indicates if the lane had been enabled in configuration.",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  4,
                 mode         =  "RO",
@@ -265,7 +265,7 @@ class JesdTx(pr.Device):
             self.add(pr.RemoteVariable(
                 name         =  "SysRefDetected",
                 description  =  "System Reference input has been Detected.",
-                offset       =  range(0x40,0x40+4*numTxLanes+1,4),
+                offset       =  range(0x40,0x40+4*numTxLanes,4),
                 bitSize      =  1,
                 bitOffset    =  5,
                 mode         =  "RO",
